@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    // Google Analytics 4 measurement ID for the storefront. Empty = disabled.
+    'google_analytics' => [
+        'id' => env('GOOGLE_ANALYTICS_ID', 'G-SGHFMVJSJV'),
+    ],
+
 ];
