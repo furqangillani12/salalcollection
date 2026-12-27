@@ -43,6 +43,9 @@ $registerShopRoutes = function () {
         Route::get('/search',                 [CatalogController::class, 'search'])->name('search');
         Route::get('/product/{product:slug}', [ShopProductController::class, 'show'])->name('product');
 
+        // ── SEO ─────────────────────────────────────────────────────────────
+        Route::get('/sitemap.xml', [\App\Http\Controllers\Shop\SitemapController::class, 'index'])->name('sitemap');
+
         // ── Static pages ────────────────────────────────────────────────────
         Route::view('/about',   'shop.pages.about')->name('about');
         Route::view('/contact', 'shop.pages.contact')->name('contact');
