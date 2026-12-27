@@ -1,7 +1,9 @@
 User-agent: *
 Disallow: /admin
-Disallow: /account
-Disallow: /checkout
-Disallow: /cart
+Disallow: /login
+Disallow: /shop/account
+Disallow: /shop/checkout
+Disallow: /shop/cart
+Disallow: /shop/wishlist
 
 Sitemap: https://salalcollection.com/sitemap.xml

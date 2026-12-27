@@ -29,6 +29,10 @@ Route::get('/', function () {
     return redirect('/' . ltrim(env('SHOP_PREFIX', 'shop'), '/'));
 });
 
+// Sitemap at the site root (where search engines and robots.txt expect it),
+// even when the storefront itself is mounted under /shop.
+Route::get('/sitemap.xml', [\App\Http\Controllers\Shop\SitemapController::class, 'index']);
+
 // ── Branch selection + profile + auth (no branch middleware) ──
 Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/branch/select', [BranchController::class, 'select'])->name('branch.select');
