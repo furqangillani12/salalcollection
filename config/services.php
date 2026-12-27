@@ -40,4 +40,8 @@ return [
         'id' => env('GOOGLE_ANALYTICS_ID', 'G-SGHFMVJSJV'),
     ],
 
+    // Google Search Console "HTML tag" verification token (the content="..."
+    // value only). Empty = no meta tag rendered.
+    'google_site_verification' => env('GOOGLE_SITE_VERIFICATION'),
+
 ];

@@ -16,6 +16,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#1b1f5c">
+    @if ($gsv = config('services.google_site_verification'))
+    <meta name="google-site-verification" content="{{ $gsv }}">
+    @endif
 
     <title>@yield('title', 'Salal Collection') · Salal Collection</title>
 
