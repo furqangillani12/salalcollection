@@ -27,6 +27,7 @@ class Product extends Model
         'reorder_level',
         'image',
         'gallery',
+        'videos',
         'is_active',
         'is_featured',
         'show_on_website',
@@ -42,6 +43,7 @@ class Product extends Model
 
     protected $casts = [
         'gallery'         => 'array',
+        'videos'          => 'array',
         'is_featured'     => 'boolean',
         'show_on_website' => 'boolean',
         'avg_rating'      => 'decimal:2',

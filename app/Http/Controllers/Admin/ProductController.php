@@ -56,9 +56,10 @@ class ProductController extends Controller
             'reorder_level'    => 'required|numeric|min:0',
             'image'            => 'nullable|image|max:5120',
             'is_active'        => 'boolean',
+            ...$this->mediaRules(),
             'track_inventory'  => 'boolean',
             'show_on_website'  => 'boolean',
-        ]);
+        ], $this->mediaMessages());
 
         // Checkbox: present only when ticked, so resolve explicitly.
         $validated['show_on_website'] = $request->boolean('show_on_website');
@@ -72,6 +73,8 @@ class ProductController extends Controller
         if ($request->hasFile('image')) {
             $validated['image'] = $request->file('image')->store('products', 'public');
         }
+
+        $validated = array_merge($this->withoutMediaInputs($validated), $this->syncMedia($request));
 
         // Assign to current branch
         $branchId = $this->branchId();
@@ -125,9 +128,10 @@ class ProductController extends Controller
             'reorder_level'    => 'required|numeric|min:0',
             'image'            => 'nullable|image|max:5120',
             'is_active'        => 'boolean',
+            ...$this->mediaRules(),
             'track_inventory'  => 'boolean',
             'show_on_website'  => 'boolean',
-        ]);
+        ], $this->mediaMessages());
 
         // Checkbox: present only when ticked, so resolve explicitly.
         $validated['show_on_website'] = $request->boolean('show_on_website');
@@ -143,6 +147,8 @@ class ProductController extends Controller
             }
             $validated['image'] = $request->file('image')->store('products', 'public');
         }
+
+        $validated = array_merge($this->withoutMediaInputs($validated), $this->syncMedia($request, $product));
 
         $product->update($validated);
 
@@ -170,8 +176,15 @@ class ProductController extends Controller
 
     public function destroy(Product $product)
     {
-        if ($product->image) {
-            Storage::disk('public')->delete($product->image);
+        $files = array_merge(
+            [$product->image],
+            is_array($product->gallery) ? $product->gallery : [],
+            is_array($product->videos) ? $product->videos : []
+        );
+        foreach (array_filter($files) as $file) {
+            if (! str_starts_with($file, 'http')) {
+                Storage::disk('public')->delete($file);
+            }
         }
         $product->delete();
         return redirect()->back()->with('success', 'Product deleted successfully');
@@ -204,5 +217,83 @@ class ProductController extends Controller
     public function export()
     {
         return Excel::download(new ProductsExport, 'products_'.now()->format('Ymd_His').'.xlsx');
+    }
+
+    // ── Extra photos + videos ───────────────────────────────────────────────
+
+    private const MAX_GALLERY_IMAGES = 12;
+    private const MAX_VIDEOS         = 4;
+
+    private function mediaRules(): array
+    {
+        return [
+            'gallery_images'   => 'nullable|array|max:' . self::MAX_GALLERY_IMAGES,
+            'gallery_images.*' => 'image|mimes:jpg,jpeg,png,webp|max:5120',
+            'remove_gallery'   => 'nullable|array',
+            'remove_gallery.*' => 'string',
+            'videos'           => 'nullable|array|max:' . self::MAX_VIDEOS,
+            'videos.*'         => 'file|mimes:mp4,webm,mov,m4v|max:51200',
+            'remove_videos'    => 'nullable|array',
+            'remove_videos.*'  => 'string',
+        ];
+    }
+
+    private function mediaMessages(): array
+    {
+        return [
+            'gallery_images.max'     => 'You can upload up to ' . self::MAX_GALLERY_IMAGES . ' extra photos at a time.',
+            'gallery_images.*.image' => 'Each extra photo must be an image (JPG, PNG or WebP).',
+            'gallery_images.*.mimes' => 'Each extra photo must be JPG, PNG or WebP.',
+            'gallery_images.*.max'   => 'Each extra photo must be 5 MB or smaller.',
+            'videos.max'             => 'You can upload up to ' . self::MAX_VIDEOS . ' videos at a time.',
+            'videos.*.mimes'         => 'Videos must be MP4, WebM or MOV.',
+            'videos.*.max'           => 'Each video must be 50 MB or smaller.',
+            'videos.*.uploaded'      => 'A video failed to upload — it may be larger than the server allows.',
+            'gallery_images.*.uploaded' => 'A photo failed to upload — it may be larger than the server allows.',
+        ];
+    }
+
+    /** Strip the raw media inputs so they never reach Product::create/update. */
+    private function withoutMediaInputs(array $validated): array
+    {
+        unset($validated['gallery_images'], $validated['remove_gallery'], $validated['remove_videos']);
+        unset($validated['videos']);
+        return $validated;
+    }
+
+    /**
+     * Work out the product's new gallery + videos lists: drop the ones ticked
+     * for removal (deleting their files), then append fresh uploads.
+     */
+    private function syncMedia(Request $request, ?Product $product = null): array
+    {
+        $result = [];
+
+        foreach ([
+            'gallery' => ['upload' => 'gallery_images', 'remove' => 'remove_gallery', 'dir' => 'products/gallery', 'max' => self::MAX_GALLERY_IMAGES],
+            'videos'  => ['upload' => 'videos',         'remove' => 'remove_videos',  'dir' => 'products/videos',  'max' => self::MAX_VIDEOS],
+        ] as $column => $cfg) {
+            $current = $product && is_array($product->{$column}) ? $product->{$column} : [];
+            $remove  = (array) $request->input($cfg['remove'], []);
+
+            $kept = [];
+            foreach ($current as $path) {
+                if (in_array($path, $remove, true)) {
+                    if (! str_starts_with($path, 'http')) {
+                        Storage::disk('public')->delete($path);
+                    }
+                } else {
+                    $kept[] = $path;
+                }
+            }
+
+            foreach ((array) $request->file($cfg['upload'], []) as $file) {
+                $kept[] = $file->store($cfg['dir'], 'public');
+            }
+
+            $result[$column] = array_values($kept) ?: null;
+        }
+
+        return $result;
     }
 }

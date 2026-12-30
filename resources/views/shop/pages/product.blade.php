@@ -16,6 +16,12 @@
     $gallery  = collect([$product->image])
         ->merge(is_array($product->gallery) ? $product->gallery : [])
         ->filter()->unique()->values();
+    // Unified gallery: photos first, then videos.
+    $media = $gallery->map(fn ($g) => ['type' => 'image', 'src' => shop_image($g)])
+        ->merge(collect(is_array($product->videos) ? $product->videos : [])->filter()
+            ->map(fn ($v) => ['type' => 'video', 'src' => shop_image($v)]))
+        ->values();
+    if ($media->isEmpty()) $media = collect([['type' => 'image', 'src' => shop_image(null)]]);
     $stock    = method_exists($product, 'getStockForBranch') && $product->branch_id
         ? $product->getStockForBranch($product->branch_id)
         : ($product->stock_quantity ?? 0);
@@ -34,26 +40,108 @@
         </nav>
 
         <div class="grid lg:grid-cols-2 gap-10">
-            {{-- Gallery --}}
-            <div x-data="{ active: 0 }" class="reveal">
-                <div class="rounded-3xl overflow-hidden bg-gray-100 mb-4 relative" style="aspect-ratio:4/5;">
-                    <template x-for="(img, i) in {{ $gallery->map(fn($g) => shop_image($g))->toJson() }}" :key="i">
-                        <img :src="img" :alt="'{{ addslashes($product->name) }}'"
-                             class="w-full h-full object-cover absolute inset-0 transition-opacity duration-500"
-                             :class="active === i ? 'opacity-100' : 'opacity-0 pointer-events-none'">
+            {{-- Gallery (photos + videos) --}}
+            <div class="reveal min-w-0 lg:sticky lg:top-24 self-start"
+                 x-data="productGallery({{ $media->toJson() }})"
+                 @keydown.window.escape="zoom = false"
+                 @keydown.window.arrow-right="zoom && next()"
+                 @keydown.window.arrow-left="zoom && prev()">
+
+                {{-- Main viewer --}}
+                <div class="group rounded-3xl overflow-hidden bg-gray-100 relative select-none" style="aspect-ratio:4/5;"
+                     @touchstart.passive="touchStart($event)" @touchend.passive="touchEnd($event)">
+                    <template x-for="(m, i) in items" :key="i">
+                        <div class="absolute inset-0 transition-opacity duration-500"
+                             :class="active === i ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none'">
+                            <template x-if="m.type === 'image'">
+                                <img :src="m.src" alt="{{ e($product->name) }}" @click="zoom = true"
+                                     class="w-full h-full object-cover cursor-zoom-in" :loading="i === 0 ? 'eager' : 'lazy'">
+                            </template>
+                            <template x-if="m.type === 'video'">
+                                <video :src="m.src + '#t=0.1'" class="pg-inline w-full h-full object-cover bg-black"
+                                       controls playsinline preload="metadata" controlslist="nodownload"></video>
+                            </template>
+                        </div>
+                    </template>
+
+                    <template x-if="items.length > 1">
+                        <div>
+                            <button type="button" @click="prev()" aria-label="Previous"
+                                    class="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 shadow-md flex items-center justify-center text-gray-800 hover:bg-white transition sm:opacity-0 sm:group-hover:opacity-100">
+                                <i class="fas fa-chevron-left"></i>
+                            </button>
+                            <button type="button" @click="next()" aria-label="Next"
+                                    class="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 shadow-md flex items-center justify-center text-gray-800 hover:bg-white transition sm:opacity-0 sm:group-hover:opacity-100">
+                                <i class="fas fa-chevron-right"></i>
+                            </button>
+                            <div class="absolute top-3 right-3 z-20 px-2.5 py-1 rounded-full bg-black/55 text-white text-xs font-medium tabular-nums"
+                                 x-text="(active + 1) + ' / ' + items.length"></div>
+                        </div>
+                    </template>
+
+                    <button type="button" x-show="items[active].type === 'image'" @click="zoom = true" aria-label="View full screen"
+                            class="absolute bottom-3 right-3 z-20 w-9 h-9 rounded-full bg-white/90 shadow flex items-center justify-center text-gray-700 hover:bg-white transition">
+                        <i class="fas fa-expand"></i>
+                    </button>
+                </div>
+
+                {{-- Thumbnails --}}
+                <template x-if="items.length > 1">
+                    <div class="flex gap-2 mt-4 overflow-x-auto pb-1 snap-x" style="scrollbar-width:thin;">
+                        <template x-for="(m, i) in items" :key="'t' + i">
+                            <button type="button" @click="go(i)"
+                                    class="relative shrink-0 w-16 sm:w-20 rounded-xl overflow-hidden border-2 transition snap-start bg-gray-100"
+                                    style="aspect-ratio:4/5;"
+                                    :class="active === i ? 'border-blue-600 ring-2 ring-blue-100' : 'border-transparent opacity-70 hover:opacity-100'">
+                                <template x-if="m.type === 'image'">
+                                    <img :src="m.src" class="w-full h-full object-cover" loading="lazy" alt="">
+                                </template>
+                                <template x-if="m.type === 'video'">
+                                    <div class="w-full h-full relative bg-black">
+                                        <video :src="m.src + '#t=0.1'" class="w-full h-full object-cover opacity-80" muted playsinline preload="metadata"></video>
+                                        <span class="absolute inset-0 flex items-center justify-center">
+                                            <span class="w-7 h-7 rounded-full bg-white/90 flex items-center justify-center text-gray-900 text-[10px] shadow">
+                                                <i class="fas fa-play ml-0.5"></i>
+                                            </span>
+                                        </span>
+                                    </div>
+                                </template>
+                            </button>
+                        </template>
+                    </div>
+                </template>
+
+                {{-- Full-screen photo viewer --}}
+                <template x-teleport="body">
+                <div x-show="zoom" x-transition.opacity x-cloak @click.self="zoom = false"
+                     class="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4"
+                     @touchstart.passive="touchStart($event)" @touchend.passive="touchEnd($event)">
+                    <button type="button" @click="zoom = false" aria-label="Close"
+                            class="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 text-white text-xl hover:bg-white/25 flex items-center justify-center">
+                        <i class="fas fa-times"></i>
+                    </button>
+                    <template x-if="zoom && items[active].type === 'image'">
+                        <img :src="items[active].src" alt="{{ e($product->name) }}" class="max-w-full max-h-[88vh] object-contain rounded-lg">
+                    </template>
+                    <template x-if="zoom && items[active].type === 'video'">
+                        <video :src="items[active].src" class="max-w-full max-h-[88vh] rounded-lg" controls autoplay playsinline></video>
+                    </template>
+                    <template x-if="items.length > 1">
+                        <div>
+                            <button type="button" @click="prev()" aria-label="Previous"
+                                    class="absolute left-4 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/15 text-white hover:bg-white/25 flex items-center justify-center">
+                                <i class="fas fa-chevron-left"></i>
+                            </button>
+                            <button type="button" @click="next()" aria-label="Next"
+                                    class="absolute right-4 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/15 text-white hover:bg-white/25 flex items-center justify-center">
+                                <i class="fas fa-chevron-right"></i>
+                            </button>
+                            <div class="absolute bottom-5 left-1/2 -translate-x-1/2 text-white/80 text-sm tabular-nums"
+                                 x-text="(active + 1) + ' / ' + items.length"></div>
+                        </div>
                     </template>
                 </div>
-                @if ($gallery->count() > 1)
-                    <div class="grid grid-cols-5 gap-2">
-                        @foreach ($gallery as $i => $g)
-                            <button @click="active = {{ $i }}" type="button"
-                                    class="rounded-xl overflow-hidden border-2 transition" style="aspect-ratio:4/5;"
-                                    :class="active === {{ $i }} ? 'border-blue-500' : 'border-transparent'">
-                                <img src="{{ shop_image($g) }}" class="w-full h-full object-cover">
-                            </button>
-                        @endforeach
-                    </div>
-                @endif
+                </template>
             </div>
 
             {{-- Details --}}
@@ -279,3 +367,34 @@
     </div>
 </section>
 @endsection
+
+@push('scripts')
+<script>
+    window.productGallery = function (items) {
+        return {
+            items: items,
+            active: 0,
+            zoom: false,
+            _x: null,
+            init() {
+                this.$watch('active', () => this.pauseVideos());
+                this.$watch('zoom', (open) => {
+                    document.documentElement.style.overflow = open ? 'hidden' : '';
+                    this.pauseVideos();
+                });
+            },
+            go(i) { this.active = (i + this.items.length) % this.items.length; },
+            next() { this.go(this.active + 1); },
+            prev() { this.go(this.active - 1); },
+            pauseVideos() { document.querySelectorAll('video.pg-inline').forEach(v => { if (!v.paused) v.pause(); }); },
+            touchStart(e) { this._x = e.changedTouches[0].clientX; },
+            touchEnd(e) {
+                if (this._x === null) return;
+                const dx = e.changedTouches[0].clientX - this._x;
+                this._x = null;
+                if (Math.abs(dx) > 40) dx < 0 ? this.next() : this.prev();
+            },
+        };
+    };
+</script>
+@endpush
