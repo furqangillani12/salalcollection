@@ -72,6 +72,8 @@ class ProductController extends Controller
 
         if ($request->hasFile('image')) {
             $validated['image'] = $request->file('image')->store('products', 'public');
+        } elseif (\App\Http\Controllers\Admin\ProductMediaController::acceptable($request->input('uploaded_image'), 'image')) {
+            $validated['image'] = $request->input('uploaded_image');
         }
 
         $validated = array_merge($this->withoutMediaInputs($validated), $this->syncMedia($request));
@@ -142,11 +144,17 @@ class ProductController extends Controller
         $validated['resale_price']    = $validated['sale_price'];
         $validated['wholesale_price'] = $validated['sale_price'];
 
+        $newCover = null;
         if ($request->hasFile('image')) {
+            $newCover = $request->file('image')->store('products', 'public');
+        } elseif (\App\Http\Controllers\Admin\ProductMediaController::acceptable($request->input('uploaded_image'), 'image')) {
+            $newCover = $request->input('uploaded_image');
+        }
+        if ($newCover && $newCover !== $product->image) {
             if ($product->image) {
                 Storage::disk('public')->delete($product->image);
             }
-            $validated['image'] = $request->file('image')->store('products', 'public');
+            $validated['image'] = $newCover;
         }
 
         $validated = array_merge($this->withoutMediaInputs($validated), $this->syncMedia($request, $product));
@@ -236,6 +244,12 @@ class ProductController extends Controller
             'remove_gallery.*' => 'string',
             'videos'           => 'nullable|array|max:' . self::MAX_VIDEOS,
             'videos.*'         => 'file|mimes:mp4,webm,mov,m4v|max:51200',
+            'uploaded_image'    => 'nullable|string|max:255',
+            'uploaded_gallery'  => 'nullable|array|max:' . self::MAX_GALLERY_IMAGES,
+            'uploaded_gallery.*'=> 'string|max:255',
+            'colors.*.uploaded_image' => 'nullable|string|max:255',
+            'uploaded_videos'   => 'nullable|array|max:' . self::MAX_VIDEOS,
+            'uploaded_videos.*' => 'string|max:255',
             'remove_videos'    => 'nullable|array',
             'remove_videos.*'  => 'string',
             'variant_type'          => 'nullable|string|max:30',
@@ -274,7 +288,8 @@ class ProductController extends Controller
     private function withoutMediaInputs(array $validated): array
     {
         unset($validated['gallery_images'], $validated['remove_gallery'], $validated['remove_videos']);
-        unset($validated['videos'], $validated['colors'], $validated['variant_type']);
+        unset($validated['videos'], $validated['colors'], $validated['variant_type'], $validated['uploaded_videos'],
+              $validated['uploaded_image'], $validated['uploaded_gallery']);
         return $validated;
     }
 
@@ -306,6 +321,15 @@ class ProductController extends Controller
 
             foreach ((array) $request->file($cfg['upload'], []) as $file) {
                 $kept[] = $file->store($cfg['dir'], 'public');
+            }
+
+            // Files the browser already uploaded in pieces (see ProductMediaController).
+            $field = $column === 'videos' ? 'uploaded_videos' : 'uploaded_gallery';
+            $kind  = $column === 'videos' ? 'video' : 'image';
+            foreach ((array) $request->input($field, []) as $path) {
+                if (\App\Http\Controllers\Admin\ProductMediaController::acceptable((string) $path, $kind) && !in_array($path, $kept, true)) {
+                    $kept[] = $path;
+                }
             }
 
             $result[$column] = array_values($kept) ?: null;
@@ -357,9 +381,10 @@ class ProductController extends Controller
                 Storage::disk('public')->delete($variant->image);
                 $data['image'] = null;
             }
-            if ($upload) {
+            $uploadedPath = $row['uploaded_image'] ?? null;
+            if ($upload || \App\Http\Controllers\Admin\ProductMediaController::acceptable($uploadedPath, 'image')) {
                 if ($variant && $variant->image) Storage::disk('public')->delete($variant->image);
-                $data['image'] = $upload->store('products/colors', 'public');
+                $data['image'] = $upload ? $upload->store('products/colors', 'public') : $uploadedPath;
             }
 
             if ($variant) {

@@ -61,6 +61,8 @@ Route::prefix('admin')->middleware(['auth', 'branch'])->group(function () {
 
 // ── Inventory: Products, Units, Categories, stock ──
 Route::middleware(['auth', 'branch', 'permission:manage products'])->group(function () {
+    Route::post('products/media/chunk', [\App\Http\Controllers\Admin\ProductMediaController::class, 'chunk'])->name('products.media.chunk');
+    Route::post('products/media/discard', [\App\Http\Controllers\Admin\ProductMediaController::class, 'discard'])->name('products.media.discard');
     Route::resource('products', ProductController::class)->except(['show']);
     Route::patch('products/{product}/toggle-website', [ProductController::class, 'toggleWebsite'])->name('products.toggle-website');
     Route::get('products/import', [ProductController::class, 'showImportForm'])->name('products.import.show');

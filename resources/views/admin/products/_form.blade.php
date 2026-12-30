@@ -122,10 +122,12 @@
                     <img id="image-preview"
                          src="{{ isset($product) && $product->image ? asset('storage/' . $product->image) : '' }}"
                          alt="" class="h-24 w-20 object-cover rounded-lg border border-gray-200 bg-white {{ isset($product) && $product->image ? '' : 'hidden' }}">
+                    <input type="hidden" name="uploaded_image" id="uploaded_image" value="">
                     <input type="file" name="image" id="image" accept="image/jpeg,image/png,image/webp"
                         class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
                 </div>
-                <p class="text-xs text-gray-400 mt-1">JPG, PNG or WebP · up to 5 MB · portrait (4:5) looks best.</p>
+                <p id="image-status" class="text-xs font-medium mt-1 hidden"></p>
+                <p class="text-xs text-gray-400 mt-1">JPG, PNG or WebP · portrait (4:5) looks best · large photos are shrunk automatically.</p>
                 @error('image') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
             </div>
 
@@ -158,8 +160,8 @@
                         <span class="text-xs font-medium">Add photos</span>
                     </button>
                 </div>
-                <input type="file" name="gallery_images[]" id="gallery_images" multiple accept="image/jpeg,image/png,image/webp" class="hidden">
-                <p class="text-xs text-gray-400 mt-2">JPG, PNG or WebP · 5 MB each · up to 20 new photos per save.</p>
+                <input type="file" id="gallery_images" multiple accept="image/jpeg,image/png,image/webp" class="hidden">
+                <p class="text-xs text-gray-400 mt-2">JPG, PNG or WebP · up to 20 new photos per save · photos are shrunk and uploaded right away in small pieces (safe on slow internet).</p>
                 @error('gallery_images') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 @error('gallery_images.*') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
             </div>
@@ -193,8 +195,8 @@
                         <span class="text-xs font-medium">Add videos</span>
                     </button>
                 </div>
-                <input type="file" name="videos[]" id="videos" multiple accept="video/mp4,video/webm,video/quicktime" class="hidden">
-                <p class="text-xs text-gray-400 mt-2">MP4 recommended (plays on every phone) · 50 MB each · up to 5 new videos per save. Short clips (10–30 s) load fastest.</p>
+                <input type="file" id="videos" multiple accept="video/mp4,video/webm,video/quicktime" class="hidden">
+                <p class="text-xs text-gray-400 mt-2">MP4 recommended (plays on every phone) · up to {{ \App\Http\Controllers\Admin\ProductMediaController::MAX_VIDEO_MB }} MB each · up to 5 per save. Videos upload right away in small pieces (works on slow internet) — wait for ✓ before saving.</p>
                 <p class="text-xs text-red-600 mt-1 hidden" id="media-warning"></p>
                 @error('videos') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 @error('videos.*') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
@@ -203,17 +205,173 @@
 
         <script>
         (function () {
-            // Main photo preview
-            const mainInput = document.getElementById('image');
-            const mainPrev  = document.getElementById('image-preview');
-            mainInput?.addEventListener('change', () => {
-                const f = mainInput.files[0];
-                if (!f) return;
-                mainPrev.src = URL.createObjectURL(f);
-                mainPrev.classList.remove('hidden');
+            const form = document.getElementById('image').closest('form');
+            const csrf = document.querySelector('meta[name=csrf-token]')?.content
+                      || form.querySelector('input[name=_token]')?.value;
+            const warn = document.getElementById('media-warning');
+            function showWarning(msg) { warn.textContent = msg; warn.classList.toggle('hidden', !msg); }
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+            // ── 1. Shrink photos in the browser (phone photos 3–8 MB → ~300 KB) ──
+            const MAX_SIDE = 1600, QUALITY = 0.85;
+            async function compress(file) {
+                if (!file || !file.type.startsWith('image/') || file.size < 300 * 1024) return file;
+                try {
+                    const bmp = await createImageBitmap(file);
+                    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+                    const c = document.createElement('canvas');
+                    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+                    const ctx = c.getContext('2d');
+                    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+                    let blob = await new Promise(r => c.toBlob(r, 'image/webp', QUALITY));
+                    if (!blob || blob.type !== 'image/webp') {            // browser without WebP encoder → JPEG on white
+                        ctx.globalCompositeOperation = 'destination-over';
+                        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+                        blob = await new Promise(r => c.toBlob(r, 'image/jpeg', QUALITY));
+                    }
+                    if (!blob || blob.size >= file.size) return file;
+                    const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+                    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.' + ext, { type: blob.type });
+                } catch (e) { return file; }
+            }
+
+            // ── 2. Background uploader: 1 MB pieces, retries, waits when offline ──
+            //     Nothing big is ever sent with "Save", so slow internet can't break it.
+            const CHUNK      = {{ \App\Http\Controllers\Admin\ProductMediaController::CHUNK_MB }} * 1048576;
+            const chunkUrl   = @json(route('products.media.chunk'));
+            const discardUrl = @json(route('products.media.discard'));
+            const queue = [];
+            let running = false;
+            const uid = () => (window.crypto?.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+            const waitOnline = () => navigator.onLine ? Promise.resolve() : new Promise(r => window.addEventListener('online', r, { once: true }));
+
+            async function sendPiece(item, id, index, total) {
+                const blob = item.file.slice(index * CHUNK, (index + 1) * CHUNK);
+                for (let attempt = 1; ; attempt++) {
+                    if (item.state === 'removed') throw Object.assign(new Error('removed'), { fatal: true });
+                    if (!navigator.onLine) { item.on.progress(null, 'Offline — will continue when internet is back…'); await waitOnline(); }
+                    const fd = new FormData();
+                    fd.append('kind', item.kind); fd.append('upload_id', id);
+                    fd.append('index', index); fd.append('total', total);
+                    fd.append('filename', item.file.name); fd.append('chunk', blob, 'part');
+                    const ctrl = new AbortController();
+                    const timer = setTimeout(() => ctrl.abort(), 120000);
+                    try {
+                        const res = await fetch(chunkUrl, { method: 'POST', body: fd, credentials: 'same-origin', signal: ctrl.signal,
+                            headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' } });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.status === 422) throw Object.assign(new Error(data.message || 'File not accepted'), { fatal: true });
+                        if (res.status === 419 || res.status === 401) throw Object.assign(new Error('Session expired — reload the page and log in again'), { fatal: true });
+                        if (res.ok && data.ok) return data;
+                    } catch (e) {
+                        if (e.fatal) throw e;
+                    } finally { clearTimeout(timer); }
+                    if (attempt >= 8) throw new Error('Upload failed');
+                    item.on.progress(null, `Slow connection — retrying (${attempt})…`);
+                    await sleep(Math.min(15000, 1500 * attempt));
+                }
+            }
+            async function run() {
+                if (running) return;
+                running = true;
+                let item;
+                while ((item = queue.find(x => x.state === 'queued'))) {
+                    item.state = 'uploading';
+                    const id = uid(), total = Math.max(1, Math.ceil(item.file.size / CHUNK));
+                    try {
+                        let res;
+                        for (let i = 0; i < total; i++) {
+                            res = await sendPiece(item, id, i, total);
+                            const pct = Math.round(((i + 1) / total) * 100);
+                            item.on.progress(pct, `Uploading ${pct}%`);
+                        }
+                        if (item.state === 'removed') { discard(res.path); continue; }
+                        item.state = 'done'; item.path = res.path;
+                        item.on.done(res.path);
+                    } catch (e) {
+                        if (item.state === 'removed') continue;
+                        item.state = 'failed';
+                        item.on.failed(e.message);
+                    }
+                    refreshCounts();
+                }
+                running = false;
+                refreshCounts();
+            }
+            function upload(file, kind, on) {
+                const item = { file, kind, on, state: 'queued', path: null };
+                item.retry  = () => { item.state = 'queued'; item.on.progress(0, 'Waiting…'); run(); };
+                item.cancel = () => { const was = item.state; item.state = 'removed'; if (was === 'done' && item.path) discard(item.path); refreshCounts(); };
+                queue.push(item); run();
+                return item;
+            }
+            function discard(path) {
+                if (!path) return;
+                const fd = new FormData(); fd.append('path', path);
+                fetch(discardUrl, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' } }).catch(() => {});
+            }
+            const busy = () => queue.some(x => x.state === 'queued' || x.state === 'uploading');
+            const failedCount = () => queue.filter(x => x.state === 'failed').length;
+            window.productUpload = { upload, compress };
+
+            // ── Tile helpers (photos + videos) ───────────────────────────────────
+            const removeBtn = '<button type="button" class="tile-x absolute top-1 right-1 z-10 w-7 h-7 rounded-full bg-white shadow text-gray-700 hover:text-red-600 flex items-center justify-center text-sm" title="Remove"><i class="fas fa-times"></i></button>';
+            function makeTile(grid, before, previewHtml, file, kind, hiddenName) {
+                const tile = document.createElement('div');
+                tile.className = 'media-tile new relative rounded-lg overflow-hidden border-2 border-amber-400 ' + (kind === 'video' ? 'bg-black' : 'bg-white');
+                tile.style.aspectRatio = '4/5';
+                tile.innerHTML = previewHtml
+                    + `<div class="absolute inset-x-0 bottom-0 bg-black/70 text-white text-[10px] font-semibold px-1.5 py-1">
+                           <div class="status truncate">Waiting…</div>
+                           <div class="h-1.5 bg-white/20 rounded mt-1 overflow-hidden"><div class="bar h-full bg-amber-400 transition-all" style="width:0%"></div></div>
+                       </div>` + removeBtn;
+                grid.insertBefore(tile, before);
+                const status = tile.querySelector('.status'), bar = tile.querySelector('.bar');
+                const paint = (cls, border) => { bar.className = 'bar h-full transition-all ' + cls;
+                    tile.classList.remove('border-amber-400', 'border-green-400', 'border-red-400'); tile.classList.add(border); };
+                const item = upload(file, kind, {
+                    progress: (pct, text) => { if (pct !== null) bar.style.width = pct + '%'; status.textContent = text; paint('bg-amber-400', 'border-amber-400'); },
+                    done: (path) => {
+                        const h = document.createElement('input'); h.type = 'hidden'; h.name = hiddenName; h.value = path; tile.appendChild(h);
+                        bar.style.width = '100%'; status.textContent = '✓ Uploaded'; paint('bg-green-500', 'border-green-400');
+                        tile.querySelector('img,video')?.classList.remove('opacity-60');
+                    },
+                    failed: (msg) => {
+                        status.innerHTML = '✕ ' + msg + ' · <u class="cursor-pointer retry">Retry</u>'; paint('bg-red-500', 'border-red-400');
+                        status.querySelector('.retry').addEventListener('click', () => item.retry());
+                    },
+                });
+                tile.querySelector('.tile-x').addEventListener('click', () => { item.cancel(); tile.remove(); refreshCounts(); });
+                item.tile = tile;
+                return item;
+            }
+
+            // ── 3. Main photo ────────────────────────────────────────────────────
+            const mainInput  = document.getElementById('image');
+            const mainPrev   = document.getElementById('image-preview');
+            const mainHidden = document.getElementById('uploaded_image');
+            const mainStatus = document.getElementById('image-status');
+            let mainItem = null;
+            mainInput.addEventListener('change', async () => {
+                const picked = mainInput.files[0];
+                mainInput.value = '';                       // never sent with Save
+                if (!picked) return;
+                if (mainItem) mainItem.cancel();
+                mainHidden.value = '';
+                mainStatus.className = 'text-xs font-medium mt-1 text-amber-600';
+                mainStatus.textContent = 'Preparing photo…';
+                const f = await compress(picked);
+                mainPrev.src = URL.createObjectURL(f); mainPrev.classList.remove('hidden');
+                mainItem = upload(f, 'image', {
+                    progress: (pct, text) => { mainStatus.className = 'text-xs font-medium mt-1 text-amber-600'; mainStatus.textContent = text; },
+                    done: (path) => { mainHidden.value = path; mainStatus.className = 'text-xs font-medium mt-1 text-emerald-600'; mainStatus.textContent = '✓ Main photo uploaded'; },
+                    failed: (msg) => { mainStatus.className = 'text-xs font-medium mt-1 text-red-600';
+                        mainStatus.innerHTML = '✕ ' + msg + ' · <u class="cursor-pointer retry">Retry</u>';
+                        mainStatus.querySelector('.retry').addEventListener('click', () => mainItem.retry()); },
+                });
             });
 
-            // Existing media: × toggles "remove on save" (click again to undo)
+            // ── 4. Existing media: × toggles "remove on save" ───────────────────
             document.querySelectorAll('.media-tile.existing .tile-toggle').forEach(btn => {
                 btn.addEventListener('click', () => {
                     const tile = btn.closest('.media-tile');
@@ -228,83 +386,80 @@
                 });
             });
 
-            const warn = document.getElementById('media-warning');
-            function showWarning(msg) {
-                warn.textContent = msg;
-                warn.classList.toggle('hidden', !msg);
-            }
-
-            // Accumulating picker: every "+" click ADDS files instead of replacing.
-            function picker({ input, grid, addBtn, kind, maxMB, maxCount }) {
-                let files = [];
-
-                function sync() {
-                    const dt = new DataTransfer();
-                    files.forEach(f => dt.items.add(f));
-                    input.files = dt.files;
-                }
-
-                function render() {
-                    grid.querySelectorAll('.media-tile.new').forEach(el => el.remove());
-                    files.forEach((f, i) => {
-                        const tile = document.createElement('div');
-                        tile.className = 'media-tile new relative rounded-lg overflow-hidden border-2 border-green-400 ' + (kind === 'video' ? 'bg-black' : 'bg-white');
-                        tile.style.aspectRatio = '4/5';
-                        const url = URL.createObjectURL(f);
-                        tile.innerHTML = (kind === 'video'
-                                ? `<video src="${url}#t=0.1" class="w-full h-full object-cover" muted playsinline preload="metadata"></video>`
-                                : `<img src="${url}" class="w-full h-full object-cover" alt="">`)
-                            + `<span class="absolute bottom-0 inset-x-0 bg-green-600/90 text-white text-[10px] font-semibold px-1.5 py-0.5 truncate">NEW · ${(f.size / 1048576).toFixed(1)} MB</span>`
-                            + `<button type="button" class="absolute top-1 right-1 z-10 w-7 h-7 rounded-full bg-white shadow text-gray-700 hover:text-red-600 flex items-center justify-center text-sm" title="Remove"><i class="fas fa-times"></i></button>`;
-                        tile.querySelector('button').addEventListener('click', () => {
-                            files.splice(i, 1);
-                            sync(); render();
-                        });
-                        grid.insertBefore(tile, addBtn);
-                    });
-                    refreshCounts();
-                }
-
-                addBtn.addEventListener('click', () => {
-                    // Use a throwaway input so picking again never clears earlier picks.
-                    const tmp = document.createElement('input');
-                    tmp.type = 'file';
-                    tmp.multiple = true;
-                    tmp.accept = input.accept;
-                    tmp.addEventListener('change', () => {
-                        const skipped = [];
-                        [...tmp.files].forEach(f => {
-                            if (f.size > maxMB * 1048576) { skipped.push(`${f.name} is larger than ${maxMB} MB`); return; }
-                            if (files.length >= maxCount) { skipped.push(`max ${maxCount} new ${kind}s per save`); return; }
-                            if (files.some(x => x.name === f.name && x.size === f.size)) return; // same file picked twice
-                            files.push(f);
-                        });
-                        showWarning(skipped.length ? 'Not added: ' + [...new Set(skipped)].join('; ') + '.' : '');
-                        sync(); render();
-                    });
-                    tmp.click();
+            // ── 5. More photos (+ adds, never replaces) ──────────────────────────
+            const galGrid = document.getElementById('gallery-grid');
+            const galAdd  = document.getElementById('gallery-add');
+            const galItems = [];
+            galAdd.addEventListener('click', () => {
+                const tmp = document.createElement('input');
+                tmp.type = 'file'; tmp.multiple = true; tmp.accept = 'image/jpeg,image/png,image/webp';
+                tmp.addEventListener('change', async () => {
+                    const skipped = [];
+                    for (const original of [...tmp.files]) {
+                        const active = galItems.filter(x => x.state !== 'removed');
+                        if (active.length >= 20) { skipped.push('max 20 new photos per save'); break; }
+                        if (active.some(x => x.src === original.name + original.size)) continue;
+                        const f = await compress(original);
+                        const it = makeTile(galGrid, galAdd, `<img src="${URL.createObjectURL(f)}" class="w-full h-full object-cover opacity-60" alt="">`, f, 'image', 'uploaded_gallery[]');
+                        it.src = original.name + original.size;
+                        galItems.push(it);
+                        refreshCounts();
+                    }
+                    showWarning(skipped.length ? 'Not added: ' + [...new Set(skipped)].join('; ') + '.' : '');
                 });
-
-                return { count: () => files.length };
-            }
-
-            const gal = picker({
-                input: document.getElementById('gallery_images'), grid: document.getElementById('gallery-grid'),
-                addBtn: document.getElementById('gallery-add'), kind: 'photo', maxMB: 5, maxCount: 20,
+                tmp.click();
             });
-            const vid = picker({
-                input: document.getElementById('videos'), grid: document.getElementById('video-grid'),
-                addBtn: document.getElementById('video-add'), kind: 'video', maxMB: 50, maxCount: 5,
+
+            // ── 6. Videos ────────────────────────────────────────────────────────
+            const MAX_VIDEO_MB = {{ \App\Http\Controllers\Admin\ProductMediaController::MAX_VIDEO_MB }};
+            const vidGrid = document.getElementById('video-grid');
+            const vidAdd  = document.getElementById('video-add');
+            const vidItems = [];
+            vidAdd.addEventListener('click', () => {
+                const tmp = document.createElement('input');
+                tmp.type = 'file'; tmp.multiple = true; tmp.accept = 'video/mp4,video/webm,video/quicktime';
+                tmp.addEventListener('change', () => {
+                    const skipped = [];
+                    [...tmp.files].forEach(f => {
+                        const active = vidItems.filter(x => x.state !== 'removed');
+                        if (active.length >= 5) { skipped.push('max 5 new videos per save'); return; }
+                        if (f.size > MAX_VIDEO_MB * 1048576) { skipped.push(`${f.name} is larger than ${MAX_VIDEO_MB} MB`); return; }
+                        if (!/\.(mp4|webm|mov|m4v)$/i.test(f.name)) { skipped.push(`${f.name} is not MP4/WebM/MOV`); return; }
+                        if (active.some(x => x.file.name === f.name && x.file.size === f.size)) return;
+                        vidItems.push(makeTile(vidGrid, vidAdd, `<video src="${URL.createObjectURL(f)}#t=0.1" class="w-full h-full object-cover opacity-60" muted playsinline preload="metadata"></video>`, f, 'video', 'uploaded_videos[]'));
+                    });
+                    showWarning(skipped.length ? 'Not added: ' + [...new Set(skipped)].join('; ') + '.' : '');
+                    refreshCounts();
+                });
+                tmp.click();
             });
+
+            // ── 7. Save: only when every upload has finished ─────────────────────
+            form.addEventListener('submit', (e) => {
+                if (busy()) {
+                    e.preventDefault();
+                    showWarning('Please wait — photos/videos are still uploading. Save when everything shows ✓.');
+                    warn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    return;
+                }
+                if (failedCount()) {
+                    e.preventDefault();
+                    showWarning('Some uploads failed. Tap “Retry” on them, or remove them with ×, then save.');
+                    warn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    return;
+                }
+                const btn = form.querySelector('button[type=submit]');
+                if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Saving…'; }
+            });
+            window.addEventListener('beforeunload', (e) => { if (busy()) { e.preventDefault(); e.returnValue = ''; } });
 
             function refreshCounts() {
-                const count = (gridId, picker) => {
-                    const grid = document.getElementById(gridId);
-                    const kept = [...grid.querySelectorAll('.media-tile.existing .remove-box')].filter(b => !b.checked).length;
-                    return kept + (picker ? picker.count() : 0);
-                };
-                document.getElementById('gallery-count').textContent = count('gallery-grid', typeof gal !== 'undefined' ? gal : null) + ' photo(s)';
-                document.getElementById('video-count').textContent   = count('video-grid',   typeof vid !== 'undefined' ? vid : null) + ' video(s)';
+                const kept = id => [...document.getElementById(id).querySelectorAll('.media-tile.existing .remove-box')].filter(b => !b.checked).length;
+                const live = arr => arr.filter(x => x.state !== 'removed' && x.state !== 'failed').length;
+                const up = queue.filter(x => x.state === 'queued' || x.state === 'uploading').length;
+                document.getElementById('gallery-count').textContent = (kept('gallery-grid') + live(galItems)) + ' photo(s)';
+                document.getElementById('video-count').textContent   = (kept('video-grid') + live(vidItems)) + ' video(s)';
+                if (!up && warn.textContent.startsWith('Please wait')) showWarning('');
             }
             refreshCounts();
         })();
@@ -444,14 +599,32 @@
 
             function wire(row) {
                 const photoInput = row.querySelector('.color-photo-input');
-                photoInput.addEventListener('change', () => {
-                    const f = photoInput.files[0];
-                    if (!f) return;
-                    if (f.size > 5 * 1048576) { alert('Variant photo must be 5 MB or smaller.'); photoInput.value = ''; return; }
-                    const img = row.querySelector('.color-photo');
-                    img.src = URL.createObjectURL(f);
-                    img.classList.remove('hidden');
+                photoInput.addEventListener('change', async () => {
+                    const picked = photoInput.files[0];
+                    photoInput.value = '';                          // never sent with Save
+                    if (!picked || !window.productUpload) return;
+                    const box  = photoInput.closest('label');
+                    const img  = row.querySelector('.color-photo');
+                    let hidden = row.querySelector('.color-photo-path');
+                    if (!hidden) {
+                        hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.className = 'color-photo-path';
+                        hidden.name = photoInput.name.replace(/\[image\]$/, '[uploaded_image]');
+                        row.appendChild(hidden);
+                    }
+                    hidden.value = '';
+                    row._photoItem?.cancel();
+                    const f = await window.productUpload.compress(picked);
+                    img.src = URL.createObjectURL(f); img.classList.remove('hidden'); img.classList.add('opacity-50');
                     row.querySelector('.color-photo-icon').classList.add('hidden');
+                    box.classList.remove('border-red-500', 'border-green-500'); box.classList.add('border-amber-400');
+                    box.title = 'Uploading…';
+                    row._photoItem = window.productUpload.upload(f, 'image', {
+                        progress: (pct, text) => { box.title = text; },
+                        done: (path) => { hidden.value = path; img.classList.remove('opacity-50');
+                            box.classList.remove('border-amber-400'); box.classList.add('border-green-500'); box.title = 'Photo uploaded ✓'; },
+                        failed: (msg) => { box.classList.remove('border-amber-400'); box.classList.add('border-red-500');
+                            box.title = msg + ' — pick the photo again to retry'; },
+                    });
                 });
                 const avail = row.querySelector('.avail');
                 avail.addEventListener('change', () => {
@@ -461,7 +634,7 @@
                 });
                 row.querySelector('input[type=text]').addEventListener('input', refresh);
                 row.querySelector('.color-remove').addEventListener('click', () => {
-                    if (row.classList.contains('new')) { row.remove(); refresh(); return; }
+                    if (row.classList.contains('new')) { row._photoItem?.cancel(); row.remove(); refresh(); return; }
                     // Existing colour: mark for removal (click again to undo).
                     const flag = row.querySelector('.remove-flag');
                     const removing = flag.value !== '1';
