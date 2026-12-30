@@ -776,6 +776,7 @@
                                     <span style="display:inline-block;background:#fee2e2;color:#dc2626;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;">RETURNED</span>
                                 @else
                                     {{ $item->product->name ?? 'Deleted Product' }}
+                                    @if($item->variant_label)<div style="font-size:10px;color:#6b7280;">{{ $item->variant_label }}</div>@endif
                                     @if($isPartial)
                                         <span style="display:inline-block;background:#fff7ed;color:#c2410c;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;">{{ $retQty }} RETURNED</span>
                                     @endif

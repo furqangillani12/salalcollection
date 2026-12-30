@@ -30,12 +30,18 @@
                     @foreach ($items as $item)
                         <div class="bg-white rounded-2xl border border-gray-100 p-4 flex flex-col sm:flex-row gap-4 hover:shadow-md transition">
                             <a href="{{ route('shop.product', $item->product?->slug ?? $item->product?->id) }}" class="flex-shrink-0">
-                                <img src="{{ shop_image($item->product?->image) }}" alt="" class="w-full sm:w-28 sm:h-32 object-cover rounded-xl" style="background:#f5f1e8;">
+                                <img src="{{ shop_image($item->display_image) }}" alt="" class="w-full sm:w-28 sm:h-32 object-cover rounded-xl" style="background:#f5f1e8;">
                             </a>
                             <div class="flex-1 min-w-0">
                                 <a href="{{ route('shop.product', $item->product?->slug ?? $item->product?->id) }}" class="font-bold text-gray-900 hover:text-blue-700 transition block">{{ $item->product?->name ?? 'Product' }}</a>
                                 @if ($item->product?->brand)
                                     <div class="text-[10px] uppercase tracking-widest text-gray-400 mt-0.5">{{ $item->product->brand->name }}</div>
+                                @endif
+                                @if ($item->variant_label)
+                                    <div class="inline-flex items-center gap-1.5 mt-1.5 text-xs font-medium text-gray-700 bg-gray-100 rounded-full px-2.5 py-0.5">
+                                        @if ($item->chosenVariant()?->hex)<span class="w-3 h-3 rounded-full border border-gray-300" style="background:{{ $item->chosenVariant()->hex }}"></span>@endif
+                                        {{ $item->variant_label }}
+                                    </div>
                                 @endif
                                 <div class="text-sm font-bold mt-2" style="color:var(--brand-cyan);">{{ shop_price($item->unit_price) }}</div>
                                 <div class="flex flex-wrap items-center gap-3 mt-3">

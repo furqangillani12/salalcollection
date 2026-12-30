@@ -310,6 +310,190 @@
         })();
         </script>
 
+        <!-- Variants -->
+        @php
+            $existingColors = isset($product) && $product->exists ? $product->variants()->get() : collect();
+            $variantType    = old('variant_type', $existingColors->first()?->variant_name ?: 'Color');
+            $presetColors = [
+                'Black' => '#111111', 'White' => '#ffffff', 'Off White' => '#f5f1e6', 'Beige' => '#d9c7a7',
+                'Skin' => '#e8c4a2', 'Peach' => '#f6b99b', 'Pink' => '#f4a6c1', 'Tea Pink' => '#e7a3a3',
+                'Red' => '#d62828', 'Maroon' => '#800020', 'Orange' => '#f77f00', 'Mustard' => '#d4a017',
+                'Yellow' => '#f6d743', 'Lemon' => '#e9f075', 'Green' => '#2a9d4b', 'Bottle Green' => '#0b4d2c',
+                'Mint' => '#a8e6cf', 'Sea Green' => '#2e8b57', 'Sky Blue' => '#87ceeb', 'Blue' => '#1d4ed8',
+                'Navy Blue' => '#1b2a49', 'Purple' => '#6b2fa0', 'Lilac' => '#c8a2c8', 'Grey' => '#8d8d8d',
+                'Brown' => '#6f4e37', 'Golden' => '#c9a227', 'Silver' => '#c0c0c0', 'Multi' => '',
+            ];
+        @endphp
+        <div class="border border-gray-200 rounded-xl p-5 space-y-4 bg-gray-50/50">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-semibold text-gray-800"><i class="fas fa-palette text-pink-600 mr-1"></i> Variants <span class="text-gray-400 font-normal text-sm">(colours, sizes, designs…)</span></h3>
+                    <p class="text-xs text-gray-500 mt-1">Optional. Add each variant with its own photo. Customers must choose one before adding to cart, and the photo is shown when they pick it.</p>
+                </div>
+                <span class="text-xs text-gray-400 whitespace-nowrap" id="color-count"></span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <label for="variant_type" class="text-sm font-medium text-gray-700">Variant name</label>
+                <input type="text" name="variant_type" id="variant_type" value="{{ $variantType }}" maxlength="30" list="variant-type-options"
+                       class="w-40 border border-gray-300 rounded-md py-1.5 px-3 text-sm" placeholder="Color">
+                <datalist id="variant-type-options">
+                    <option value="Color"><option value="Size"><option value="Design"><option value="Shade"><option value="Style"><option value="Pack">
+                </datalist>
+                <span class="text-xs text-gray-400">Shown to customers, e.g. “Choose Color”.</span>
+            </div>
+
+            <div>
+                <p class="text-xs font-medium text-gray-600 mb-2">Quick add colours:</p>
+                <div class="flex flex-wrap gap-1.5">
+                    @foreach ($presetColors as $cName => $cHex)
+                        <button type="button" class="color-preset inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full border border-gray-200 bg-white hover:border-blue-400 hover:bg-blue-50 text-xs text-gray-700 transition"
+                                data-name="{{ $cName }}" data-hex="{{ $cHex }}">
+                            <span class="w-4 h-4 rounded-full border border-gray-300"
+                                  style="{{ $cHex ? 'background:'.$cHex : 'background:conic-gradient(#e63946,#f6d743,#2a9d4b,#1d4ed8,#6b2fa0,#e63946)' }}"></span>
+                            {{ $cName }}
+                        </button>
+                    @endforeach
+                    <button type="button" id="color-add-custom"
+                            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border-2 border-dashed border-gray-300 hover:border-blue-500 hover:text-blue-600 text-xs font-medium text-gray-500 transition">
+                        <i class="fas fa-plus"></i> Add variant
+                    </button>
+                </div>
+            </div>
+
+            <div id="color-rows" class="space-y-2">
+                @foreach ($existingColors as $c)
+                    @php $k = 'e' . $c->id; @endphp
+                    <div class="color-row existing flex flex-wrap sm:flex-nowrap items-center gap-3 bg-white border border-gray-200 rounded-lg p-2.5">
+                        <input type="hidden" name="colors[{{ $k }}][id]" value="{{ $c->id }}">
+                        <input type="hidden" name="colors[{{ $k }}][remove]" value="0" class="remove-flag">
+                        <input type="color" name="colors[{{ $k }}][hex]" value="{{ $c->hex ?: '#cccccc' }}" class="w-10 h-10 rounded-md border border-gray-300 cursor-pointer p-0.5 shrink-0" title="Swatch colour (for colour variants)">
+                        <input type="text" name="colors[{{ $k }}][name]" value="{{ $c->variant_value }}" maxlength="50" placeholder="Name, e.g. Maroon or Large"
+                               class="flex-1 min-w-[8rem] border border-gray-300 rounded-md py-2 px-3 text-sm">
+                        <label class="relative shrink-0 w-12 h-14 rounded-md border border-dashed border-gray-300 overflow-hidden cursor-pointer bg-gray-50 flex items-center justify-center text-gray-400 hover:border-blue-400" title="Photo of this variant (optional)">
+                            <img src="{{ $c->image ? shop_image($c->image) : '' }}" class="color-photo absolute inset-0 w-full h-full object-cover {{ $c->image ? '' : 'hidden' }}" alt="">
+                            <i class="fas fa-camera text-sm color-photo-icon {{ $c->image ? 'hidden' : '' }}"></i>
+                            <input type="file" name="colors[{{ $k }}][image]" accept="image/jpeg,image/png,image/webp" class="hidden color-photo-input">
+                        </label>
+                        @if ($c->image)
+                            <label class="text-[11px] text-gray-500 flex items-center gap-1 shrink-0" title="Remove this colour's photo">
+                                <input type="checkbox" name="colors[{{ $k }}][remove_image]" value="1" class="h-3.5 w-3.5 rounded border-gray-300"> no photo
+                            </label>
+                        @endif
+                        <label class="inline-flex items-center gap-2 text-xs shrink-0 cursor-pointer select-none">
+                            <input type="hidden" name="colors[{{ $k }}][available]" value="0">
+                            <input type="checkbox" name="colors[{{ $k }}][available]" value="1" {{ $c->is_available ? 'checked' : '' }} class="avail h-4 w-4 rounded border-gray-300 text-emerald-600">
+                            <span class="avail-label {{ $c->is_available ? 'text-emerald-700' : 'text-red-600' }} font-medium w-14">{{ $c->is_available ? 'In stock' : 'Sold out' }}</span>
+                        </label>
+                        <button type="button" class="color-remove shrink-0 w-8 h-8 rounded-full hover:bg-red-50 text-gray-400 hover:text-red-600 flex items-center justify-center" title="Remove variant">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                @endforeach
+            </div>
+            <p id="color-empty" class="text-xs text-gray-400 italic {{ $existingColors->count() ? 'hidden' : '' }}">No variants yet — this product is sold without a choice.</p>
+            @error('colors') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+            @error('colors.*') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+            @foreach ($errors->getMessages() as $field => $msgs)
+                @if (str_starts_with($field, 'colors.')) <p class="text-xs text-red-600">{{ $msgs[0] }}</p> @endif
+            @endforeach
+        </div>
+
+        <template id="color-row-template">
+            <div class="color-row new flex flex-wrap sm:flex-nowrap items-center gap-3 bg-white border-2 border-green-300 rounded-lg p-2.5">
+                <input type="color" data-name="hex" value="#cccccc" class="w-10 h-10 rounded-md border border-gray-300 cursor-pointer p-0.5 shrink-0" title="Swatch colour (for colour variants)">
+                <input type="text" data-name="name" maxlength="50" placeholder="Name, e.g. Maroon or Large"
+                       class="flex-1 min-w-[8rem] border border-gray-300 rounded-md py-2 px-3 text-sm">
+                <label class="relative shrink-0 w-12 h-14 rounded-md border border-dashed border-gray-300 overflow-hidden cursor-pointer bg-gray-50 flex items-center justify-center text-gray-400 hover:border-blue-400" title="Photo of this variant (optional)">
+                    <img src="" class="color-photo absolute inset-0 w-full h-full object-cover hidden" alt="">
+                    <i class="fas fa-camera text-sm color-photo-icon"></i>
+                    <input type="file" data-name="image" accept="image/jpeg,image/png,image/webp" class="hidden color-photo-input">
+                </label>
+                <label class="inline-flex items-center gap-2 text-xs shrink-0 cursor-pointer select-none">
+                    <input type="hidden" data-name="available" value="0">
+                    <input type="checkbox" data-name="available" value="1" checked class="avail h-4 w-4 rounded border-gray-300 text-emerald-600">
+                    <span class="avail-label text-emerald-700 font-medium w-14">In stock</span>
+                </label>
+                <button type="button" class="color-remove shrink-0 w-8 h-8 rounded-full hover:bg-red-50 text-gray-400 hover:text-red-600 flex items-center justify-center" title="Remove variant">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+        </template>
+
+        <script>
+        (function () {
+            const rows   = document.getElementById('color-rows');
+            const tpl    = document.getElementById('color-row-template');
+            const empty  = document.getElementById('color-empty');
+            const label  = document.getElementById('color-count');
+            let n = 0;
+
+            function refresh() {
+                const active = [...rows.querySelectorAll('.color-row')].filter(r => !r.classList.contains('is-removed'));
+                label.textContent = active.length ? active.length + ' variant(s)' : '';
+                empty.classList.toggle('hidden', rows.children.length > 0);
+                document.querySelectorAll('.color-preset').forEach(b => {
+                    const taken = names().includes(b.dataset.name.toLowerCase());
+                    b.classList.toggle('opacity-40', taken);
+                    b.classList.toggle('pointer-events-none', taken);
+                });
+            }
+            function names() {
+                return [...rows.querySelectorAll('.color-row:not(.is-removed) input[type=text]')].map(i => i.value.trim().toLowerCase()).filter(Boolean);
+            }
+
+            function wire(row) {
+                const photoInput = row.querySelector('.color-photo-input');
+                photoInput.addEventListener('change', () => {
+                    const f = photoInput.files[0];
+                    if (!f) return;
+                    if (f.size > 5 * 1048576) { alert('Variant photo must be 5 MB or smaller.'); photoInput.value = ''; return; }
+                    const img = row.querySelector('.color-photo');
+                    img.src = URL.createObjectURL(f);
+                    img.classList.remove('hidden');
+                    row.querySelector('.color-photo-icon').classList.add('hidden');
+                });
+                const avail = row.querySelector('.avail');
+                avail.addEventListener('change', () => {
+                    const l = row.querySelector('.avail-label');
+                    l.textContent = avail.checked ? 'In stock' : 'Sold out';
+                    l.className = 'avail-label font-medium w-14 ' + (avail.checked ? 'text-emerald-700' : 'text-red-600');
+                });
+                row.querySelector('input[type=text]').addEventListener('input', refresh);
+                row.querySelector('.color-remove').addEventListener('click', () => {
+                    if (row.classList.contains('new')) { row.remove(); refresh(); return; }
+                    // Existing colour: mark for removal (click again to undo).
+                    const flag = row.querySelector('.remove-flag');
+                    const removing = flag.value !== '1';
+                    flag.value = removing ? '1' : '0';
+                    row.classList.toggle('is-removed', removing);
+                    row.classList.toggle('opacity-40', removing);
+                    row.classList.toggle('line-through', removing);
+                    row.querySelector('.color-remove').innerHTML = removing ? '<i class="fas fa-undo"></i>' : '<i class="fas fa-times"></i>';
+                    refresh();
+                });
+            }
+
+            function addRow(name = '', hex = '') {
+                if (name && names().includes(name.toLowerCase())) return;
+                const key = 'n' + (++n);
+                const row = tpl.content.firstElementChild.cloneNode(true);
+                row.querySelectorAll('[data-name]').forEach(el => el.name = `colors[${key}][${el.dataset.name}]`);
+                row.querySelector('input[type=text]').value = name;
+                if (hex) row.querySelector('input[type=color]').value = hex;
+                rows.appendChild(row);
+                wire(row);
+                refresh();
+                if (!name) row.querySelector('input[type=text]').focus();
+            }
+
+            rows.querySelectorAll('.color-row').forEach(wire);
+            document.querySelectorAll('.color-preset').forEach(b => b.addEventListener('click', () => addRow(b.dataset.name, b.dataset.hex)));
+            document.getElementById('color-add-custom').addEventListener('click', () => addRow());
+            refresh();
+        })();
+        </script>
+
         <!-- Active and Track Inventory -->
         <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
             <div class="flex items-center">

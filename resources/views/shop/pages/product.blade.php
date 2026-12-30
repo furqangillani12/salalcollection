@@ -22,6 +22,23 @@
             ->map(fn ($v) => ['type' => 'video', 'src' => shop_image($v)]))
         ->values();
     if ($media->isEmpty()) $media = collect([['type' => 'image', 'src' => shop_image(null)]]);
+
+    // Variants (colour / size …): each may carry its own photo, which joins the
+    // gallery so picking the variant can jump straight to it.
+    $variants     = $product->variants;
+    $variantType  = $variants->first()?->variant_name ?: 'Color';
+    $variantIndex = [];
+    foreach ($variants as $v) {
+        if (!$v->image) continue;
+        $src = shop_image($v->image);
+        $idx = $media->search(fn ($m) => $m['src'] === $src);
+        if ($idx === false) { $media->push(['type' => 'image', 'src' => $src]); $idx = $media->count() - 1; }
+        $variantIndex[$v->variant_value] = $idx;
+    }
+    $variantTiles = $variants->contains(fn ($v) => $v->image);           // photo tiles
+    $variantDots  = !$variantTiles && $variants->contains(fn ($v) => $v->hex); // colour circles
+    $onlyChoice   = $variants->where('is_available', true)->count() === 1 && $variants->count() === 1
+        ? $variants->first()->variant_value : null;
     $stock    = method_exists($product, 'getStockForBranch') && $product->branch_id
         ? $product->getStockForBranch($product->branch_id)
         : ($product->stock_quantity ?? 0);
@@ -43,6 +60,7 @@
             {{-- Gallery (photos + videos) --}}
             <div class="reveal min-w-0 lg:sticky lg:top-24 self-start"
                  x-data="productGallery({{ $media->toJson() }})"
+                 @gallery-go.window="go($event.detail)"
                  @keydown.window.escape="zoom = false"
                  @keydown.window.arrow-right="zoom && next()"
                  @keydown.window.arrow-left="zoom && prev()">
@@ -145,7 +163,7 @@
             </div>
 
             {{-- Details --}}
-            <div x-data="{ qty: 1 }" class="reveal">
+            <div x-data="{ qty: 1, variant: @js($onlyChoice), variantError: false, needsVariant: {{ $variants->isNotEmpty() ? 'true' : 'false' }} }" class="reveal">
                 @if ($product->brand)
                     <a href="{{ route('shop.brand', $product->brand->slug) }}" class="text-xs uppercase tracking-widest font-semibold hover:underline" style="color:var(--brand-cyan);">{{ $product->brand->name }}</a>
                 @endif
@@ -193,6 +211,62 @@
                     @endif
                 </div>
 
+                {{-- Variant picker --}}
+                @if ($variants->isNotEmpty())
+                    <div class="mt-7">
+                        <div class="flex items-center gap-2 text-sm">
+                            <span class="font-semibold text-gray-900">{{ $variantType }}:</span>
+                            <span class="text-gray-700" x-text="variant || 'Please choose'" :class="variant ? '' : 'text-gray-400'"></span>
+                        </div>
+                        <div class="flex flex-wrap gap-2.5 mt-3" :class="variantError ? 'animate-pulse' : ''">
+                            @foreach ($variants as $v)
+                                @php
+                                    $vName = $v->variant_value;
+                                    $vIdx  = $variantIndex[$vName] ?? null;
+                                    $click = "variant = " . \Illuminate\Support\Js::from($vName) . "; variantError = false;" . ($vIdx !== null ? " \$dispatch('gallery-go', {$vIdx})" : '');
+                                @endphp
+                                @if ($variantTiles)
+                                    <button type="button" @click="{{ $click }}" {{ $v->is_available ? '' : 'disabled' }}
+                                            title="{{ $vName }}{{ $v->is_available ? '' : ' — sold out' }}"
+                                            class="group/v relative w-16 sm:w-[4.5rem] text-center disabled:cursor-not-allowed">
+                                        <span class="block rounded-xl overflow-hidden border-2 transition relative"
+                                              style="aspect-ratio:4/5;"
+                                              :class="variant === @js($vName) ? 'border-blue-600 ring-2 ring-blue-100' : 'border-gray-200 group-hover/v:border-gray-400'">
+                                            @if ($v->image)
+                                                <img src="{{ shop_image($v->image) }}" alt="{{ $vName }}" class="w-full h-full object-cover {{ $v->is_available ? '' : 'opacity-40 grayscale' }}" loading="lazy">
+                                            @else
+                                                <span class="absolute inset-0 {{ $v->is_available ? '' : 'opacity-40' }}" style="background:{{ $v->hex ?: '#f3f4f6' }}"></span>
+                                            @endif
+                                            @unless ($v->is_available)
+                                                <span class="absolute inset-0 flex items-center justify-center"><span class="text-[9px] font-bold uppercase bg-white/90 text-red-600 rounded px-1">Sold out</span></span>
+                                            @endunless
+                                        </span>
+                                        <span class="block text-[11px] mt-1 leading-tight truncate {{ $v->is_available ? 'text-gray-700' : 'text-gray-400 line-through' }}">{{ $vName }}</span>
+                                    </button>
+                                @elseif ($variantDots)
+                                    <button type="button" @click="{{ $click }}" {{ $v->is_available ? '' : 'disabled' }}
+                                            title="{{ $vName }}{{ $v->is_available ? '' : ' — sold out' }}" aria-label="{{ $vName }}"
+                                            class="relative w-10 h-10 rounded-full p-0.5 border-2 transition disabled:cursor-not-allowed"
+                                            :class="variant === @js($vName) ? 'border-blue-600' : 'border-transparent hover:border-gray-300'">
+                                        <span class="block w-full h-full rounded-full border border-black/10 {{ $v->is_available ? '' : 'opacity-35' }}"
+                                              style="background:{{ $v->hex ?: 'conic-gradient(#e63946,#f6d743,#2a9d4b,#1d4ed8,#6b2fa0,#e63946)' }}"></span>
+                                        @unless ($v->is_available)
+                                            <span class="absolute left-1 right-1 top-1/2 h-0.5 bg-red-500 -rotate-45 rounded"></span>
+                                        @endunless
+                                    </button>
+                                @else
+                                    <button type="button" @click="{{ $click }}" {{ $v->is_available ? '' : 'disabled' }}
+                                            class="min-w-[3rem] px-4 py-2 rounded-xl border-2 text-sm font-medium transition disabled:cursor-not-allowed {{ $v->is_available ? '' : 'line-through text-gray-400 bg-gray-50' }}"
+                                            :class="variant === @js($vName) ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-gray-200 hover:border-gray-400 text-gray-800'">
+                                        {{ $vName }}
+                                    </button>
+                                @endif
+                            @endforeach
+                        </div>
+                        <p x-show="variantError" x-cloak class="text-sm text-red-600 mt-2"><i class="fas fa-circle-exclamation mr-1"></i> Please choose a {{ strtolower($variantType) }}.</p>
+                    </div>
+                @endif
+
                 {{-- Add to cart / Buy now --}}
                 <div class="mt-8 flex flex-wrap items-center gap-3">
                     <div class="inline-flex items-center bg-gray-100 rounded-xl">
@@ -200,12 +274,12 @@
                         <input type="number" min="1" x-model.number="qty" class="w-14 bg-transparent text-center font-bold border-0 focus:ring-0">
                         <button type="button" @click="qty = qty + 1" class="px-4 py-3 text-gray-600 hover:text-gray-900"><i class="fas fa-plus text-xs"></i></button>
                     </div>
-                    <button type="button" @click="addToCart({{ $product->id }}, qty)"
-                            class="btn btn-ghost flex-1 sm:flex-none" {{ $stock <= 0 ? 'disabled' : '' }}>
+                    <button type="button" @click="if (needsVariant && !variant) { variantError = true; return; } addToCart({{ $product->id }}, qty, { color: variant })"
+                            class="btn btn-ghost flex-1 sm:flex-none whitespace-nowrap" {{ $stock <= 0 ? 'disabled' : '' }}>
                         <i class="fas fa-cart-plus"></i> Add to cart
                     </button>
-                    <button type="button" @click="buyNow({{ $product->id }}, qty)"
-                            class="btn btn-primary flex-1 sm:flex-none" {{ $stock <= 0 ? 'disabled' : '' }}>
+                    <button type="button" @click="if (needsVariant && !variant) { variantError = true; return; } buyNow({{ $product->id }}, qty, { color: variant })"
+                            class="btn btn-primary flex-1 sm:flex-none whitespace-nowrap" {{ $stock <= 0 ? 'disabled' : '' }}>
                         <i class="fas fa-bolt"></i> Buy now
                     </button>
                     @auth('customer')

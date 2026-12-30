@@ -32,7 +32,7 @@ class CatalogController extends Controller
 
     private function render(Request $request, ?Category $category, ?Brand $brand, ?string $q)
     {
-        $query = Product::onWebsite()->with('category', 'brand');
+        $query = Product::onWebsite()->with('category', 'brand', 'variants');
 
         if ($category) {
             $catIds = collect([$category->id])

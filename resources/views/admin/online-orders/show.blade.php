@@ -107,9 +107,10 @@
                 <div class="divide-y divide-gray-100">
                     @foreach ($order->items as $item)
                         <div class="p-4 flex gap-3">
-                            <img src="{{ shop_image($item->product?->image) }}" class="w-14 h-16 rounded-lg object-cover" style="background:#f5f1e8;">
+                            <img src="{{ shop_image($item->display_image) }}" class="w-14 h-16 rounded-lg object-cover" style="background:#f5f1e8;">
                             <div class="flex-1 min-w-0">
                                 <div class="font-semibold text-gray-800 text-sm">{{ $item->product?->name ?? 'Product' }}</div>
+                                @if ($item->variant_label)<div class="inline-block text-xs font-semibold text-pink-700 bg-pink-50 rounded px-1.5 py-0.5 mt-0.5">{{ $item->variant_label }}</div>@endif
                                 <div class="text-[11px] text-gray-500 mt-0.5">Qty {{ (int) $item->quantity }} × Rs. {{ number_format($item->unit_price, 0) }}</div>
                             </div>
                             <div class="text-sm font-bold whitespace-nowrap" style="color:#0c1f3d;">Rs. {{ number_format($item->total_price, 0) }}</div>

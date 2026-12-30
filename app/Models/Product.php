@@ -85,6 +85,28 @@ class Product extends Model
         return $this->hasMany(ProductReview::class)->where('status', 'approved')->latest();
     }
 
+    /**
+     * Variant options (e.g. colours or sizes) in display order. One option group
+     * per product; its name (Color / Size / Design…) is stored on each row.
+     */
+    public function variants(): HasMany
+    {
+        return $this->hasMany(ProductVariant::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /** Back-compat alias. */
+    public function colors(): HasMany
+    {
+        return $this->variants();
+    }
+
+    /** The option group's display name, e.g. "Color". */
+    public function variantType(): string
+    {
+        $first = $this->relationLoaded('variants') ? $this->variants->first() : $this->variants()->first();
+        return $first?->variant_name ?: ProductVariant::COLOR;
+    }
+
     public function wishlists(): HasMany
     {
         return $this->hasMany(Wishlist::class);

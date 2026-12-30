@@ -13,7 +13,7 @@ class ProductController extends Controller
     {
         abort_unless($product->is_active && $product->show_on_website, 404);
 
-        $product->load(['category', 'brand', 'unit']);
+        $product->load(['category', 'brand', 'unit', 'variants']);
 
         // ── Behaviour tracking (#12) ──────────────────────────────────────
         // Cheap atomic view counter (no model events / timestamps touched).
@@ -25,7 +25,7 @@ class ProductController extends Controller
         $related = Product::onWebsite()
             ->where('id', '!=', $product->id)
             ->where('category_id', $product->category_id)
-            ->with('category', 'brand')
+            ->with('category', 'brand', 'variants')
             ->limit(8)->get();
 
         // Popular picks — by real view count, excluding this product and the
@@ -33,7 +33,7 @@ class ProductController extends Controller
         $exclude = $related->pluck('id')->push($product->id)->all();
         $popular = Product::onWebsite()
             ->whereNotIn('id', $exclude)
-            ->with('category', 'brand')
+            ->with('category', 'brand', 'variants')
             ->popular()
             ->limit(8)->get();
 

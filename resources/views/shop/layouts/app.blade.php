@@ -566,6 +566,7 @@
                             <img :src="it.image" alt="" class="w-16 h-20 object-cover rounded-lg" style="background:#f5f1e8;">
                             <div class="flex-1 min-w-0">
                                 <div class="text-sm font-semibold text-gray-800 truncate" x-text="it.name"></div>
+                                <div class="text-[11px] text-gray-600 mt-0.5" x-show="it.variant" x-text="it.variant"></div>
                                 <div class="text-[11px] text-gray-500 mt-0.5" x-text="'Qty ' + it.qty"></div>
                                 <div class="text-sm font-bold mt-1" style="color:var(--brand-cyan);" x-text="'Rs. ' + (it.qty * it.unit_price).toLocaleString()"></div>
                             </div>
@@ -713,8 +714,8 @@
         };
 
         // ── Buy now: add to cart silently, then jump straight to checkout ──
-        window.buyNow = async function (productId, qty = 1) {
-            const ok = await window.addToCart(productId, qty, { openDrawer: false });
+        window.buyNow = async function (productId, qty = 1, opts = {}) {
+            const ok = await window.addToCart(productId, qty, Object.assign({}, opts, { openDrawer: false }));
             if (ok) window.location = '{{ route('shop.checkout') }}';
         };
 

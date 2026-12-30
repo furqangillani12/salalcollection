@@ -23,10 +23,10 @@ class CartService
     public function query()
     {
         if (Auth::guard('customer')->check()) {
-            return CartItem::with('product.category', 'product.brand')
+            return CartItem::with('product.category', 'product.brand', 'product.variants')
                 ->where('customer_id', Auth::guard('customer')->id());
         }
-        return CartItem::with('product.category', 'product.brand')
+        return CartItem::with('product.category', 'product.brand', 'product.variants')
             ->where('session_id', $this->sessionKey());
     }
 

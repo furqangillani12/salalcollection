@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class OrderItem extends Model
 {
     protected $fillable = [
-        'order_id', 'product_id',
+        'order_id', 'product_id', 'variant_id', 'variant_label',
         'quantity', 'unit_price', 'original_price', 'line_discount', 'total_price',
     ];
 
@@ -31,6 +31,18 @@ class OrderItem extends Model
     public function product()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /** The chosen variant (colour/size…) — may be null if it was deleted later. */
+    public function variant()
+    {
+        return $this->belongsTo(ProductVariant::class, 'variant_id');
+    }
+
+    /** Variant photo when it has one, otherwise the product's main photo. */
+    public function getDisplayImageAttribute(): ?string
+    {
+        return $this->variant?->image ?: $this->product?->image;
     }
 
     // Calculate total price for the item

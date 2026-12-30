@@ -26,18 +26,18 @@ class HomeController extends Controller
         // Its ids are excluded from the fallback sections below so the three
         // product rows never show the same items.
         $newArrivals = Product::onWebsite()
-            ->with('category', 'brand')
+            ->with('category', 'brand', 'variants')
             ->orderByDesc('updated_at')->limit(8)->get();
         $usedIds = $newArrivals->pluck('id')->all();
 
         // Featured / best picks — curated when flagged, else a distinct set.
         $featuredProducts = Product::onWebsite()->featured()
-            ->with('category', 'brand')
+            ->with('category', 'brand', 'variants')
             ->orderByDesc('id')->limit(8)->get();
         if ($featuredProducts->isEmpty()) {
             $featuredProducts = Product::onWebsite()
                 ->whereNotIn('id', $usedIds)
-                ->with('category', 'brand')
+                ->with('category', 'brand', 'variants')
                 ->inRandomOrder()->limit(8)->get();
         }
         $usedIds = array_merge($usedIds, $featuredProducts->pluck('id')->all());
@@ -45,12 +45,12 @@ class HomeController extends Controller
         // Top rated — real ratings when present, else a distinct best-available set.
         $bestRated = Product::onWebsite()
             ->where('avg_rating', '>=', 4)
-            ->with('category', 'brand')
+            ->with('category', 'brand', 'variants')
             ->orderByDesc('avg_rating')->orderByDesc('review_count')->limit(8)->get();
         if ($bestRated->isEmpty()) {
             $bestRated = Product::onWebsite()
                 ->whereNotIn('id', $usedIds)
-                ->with('category', 'brand')
+                ->with('category', 'brand', 'variants')
                 ->orderByDesc('review_count')->orderByDesc('id')
                 ->limit(8)->get();
         }
@@ -68,7 +68,7 @@ class HomeController extends Controller
         $recentlyViewed = collect();
         if (!empty($recentIds)) {
             $recentlyViewed = Product::onWebsite()->whereIn('id', $recentIds)
-                ->with('category', 'brand')->get()
+                ->with('category', 'brand', 'variants')->get()
                 ->sortBy(fn ($p) => array_search($p->id, $recentIds))->values();
         }
 
@@ -81,12 +81,12 @@ class HomeController extends Controller
         if ($topCat) {
             $recommended = Product::onWebsite()->where('category_id', $topCat)
                 ->whereNotIn('id', $recentIds ?: [0])
-                ->with('category', 'brand')->popular()->limit(8)->get();
+                ->with('category', 'brand', 'variants')->popular()->limit(8)->get();
         }
         if ($recommended->isEmpty()) {
             $recommended = Product::onWebsite()
                 ->whereNotIn('id', $recentIds ?: [0])
-                ->with('category', 'brand')->popular()->limit(8)->get();
+                ->with('category', 'brand', 'variants')->popular()->limit(8)->get();
         }
 
         return view('shop.pages.home', compact(

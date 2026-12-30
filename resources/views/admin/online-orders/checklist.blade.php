@@ -48,9 +48,10 @@
                 @foreach ($order->items as $item)
                     <tr>
                         <td><span class="chk"></span></td>
-                        <td><img src="{{ shop_image($item->product?->image) }}" alt=""></td>
+                        <td><img src="{{ shop_image($item->display_image) }}" alt=""></td>
                         <td>
                             <div style="font-weight:700;">{{ $item->product?->name ?? 'Product' }}</div>
+                            @if ($item->variant_label)<div style="display:inline-block;margin-top:2px;padding:1px 6px;border:1.5px solid #111;border-radius:4px;font-weight:800;font-size:12px;">{{ $item->variant_label }}</div>@endif
                             @if ($item->product?->brand)<div class="muted">{{ $item->product->brand->name }}</div>@endif
                         </td>
                         <td><span class="code">{{ $item->product?->barcode ?: '—' }}</span></td>

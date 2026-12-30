@@ -35,7 +35,24 @@ class CartController extends Controller
             return response()->json(['ok' => false, 'message' => 'Product unavailable'], 422);
         }
 
-        $item = $this->cart->add($product, (float) $data['qty'], $data['size'] ?? null, $data['color'] ?? null);
+        // Products with variants (colour/size…): a valid, in-stock choice is required.
+        $choice   = trim((string) ($data['color'] ?? ''));
+        $variants = $product->variants()->get();
+        if ($variants->isNotEmpty()) {
+            $type    = $variants->first()->variant_name ?: 'option';
+            $variant = $variants->first(fn ($v) => mb_strtolower($v->variant_value) === mb_strtolower($choice));
+            if ($choice === '' || !$variant) {
+                return response()->json(['ok' => false, 'message' => 'Please choose a ' . strtolower($type) . ' first.'], 422);
+            }
+            if (!$variant->is_available) {
+                return response()->json(['ok' => false, 'message' => "{$variant->variant_value} is sold out."], 422);
+            }
+            $choice = $variant->variant_value;
+        } else {
+            $choice = null;
+        }
+
+        $item = $this->cart->add($product, (float) $data['qty'], $data['size'] ?? null, $choice);
         $totals = $this->cart->totals();
 
         return response()->json([
@@ -81,7 +98,8 @@ class CartController extends Controller
             'id'         => $i->id,
             'product_id' => $i->product_id,
             'name'       => $i->product?->name ?? 'Product',
-            'image'      => shop_image($i->product?->image),
+            'image'      => shop_image($i->display_image),
+            'variant'    => $i->variant_label,
             'qty'        => (float) $i->qty,
             'unit_price' => (float) $i->unit_price,
             'size'       => $i->selected_size,

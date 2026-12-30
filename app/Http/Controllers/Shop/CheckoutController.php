@@ -138,7 +138,7 @@ class CheckoutController extends Controller
         $weight   = $items->sum(fn ($i) => (float) ($i->product?->weight ?? 0) * (float) $i->qty);
         // Delivery method isn't chosen by the customer here — record a sensible
         // default (first available method, else "Delivery") so the order/slip work.
-        $data['dispatch_method'] = $data['dispatch_method']
+        $data['dispatch_method'] = ($data['dispatch_method'] ?? null)
             ?: (DispatchMethod::onWebsite()->value('name') ?: DispatchMethod::query()->value('name') ?: 'Delivery');
         $delivery = $this->resolveDelivery($data['dispatch_method'], $weight);
 
@@ -256,9 +256,16 @@ class CheckoutController extends Controller
             foreach ($items as $row) {
                 $product = $row->product;
                 if (!$product) continue;
+                $variant = $row->selected_color
+                    ? $product->variants()->where('variant_value', $row->selected_color)->first()
+                    : null;
                 OrderItem::create([
-                    'order_id'    => $order->id,
-                    'product_id'  => $product->id,
+                    'order_id'      => $order->id,
+                    'product_id'    => $product->id,
+                    'variant_id'    => $variant?->id,
+                    'variant_label' => $row->selected_color
+                        ? (($variant?->variant_name ?: 'Color') . ': ' . $row->selected_color)
+                        : null,
                     'quantity'    => $row->qty,
                     'unit_price'  => $row->unit_price,
                     'total_price' => round((float) $row->qty * (float) $row->unit_price, 2),

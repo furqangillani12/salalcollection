@@ -83,6 +83,7 @@ class ProductController extends Controller
         }
 
         $product = Product::create($validated);
+        $this->syncColors($request, $product);
 
         // Create branch stock entry
         if ($branchId && $branchId !== 'all') {
@@ -151,6 +152,7 @@ class ProductController extends Controller
         $validated = array_merge($this->withoutMediaInputs($validated), $this->syncMedia($request, $product));
 
         $product->update($validated);
+        $this->syncColors($request, $product);
 
         // Sync branch stock if editing from a specific branch
         $branchId = $this->branchId();
@@ -178,6 +180,7 @@ class ProductController extends Controller
     {
         $files = array_merge(
             [$product->image],
+            $product->variants()->pluck('image')->all(),
             is_array($product->gallery) ? $product->gallery : [],
             is_array($product->videos) ? $product->videos : []
         );
@@ -235,6 +238,15 @@ class ProductController extends Controller
             'videos.*'         => 'file|mimes:mp4,webm,mov,m4v|max:51200',
             'remove_videos'    => 'nullable|array',
             'remove_videos.*'  => 'string',
+            'variant_type'          => 'nullable|string|max:30',
+            'colors'                => 'nullable|array|max:40',
+            'colors.*.id'           => 'nullable|integer',
+            'colors.*.name'         => 'nullable|string|max:50',
+            'colors.*.hex'          => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'colors.*.image'        => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'colors.*.available'    => 'nullable|boolean',
+            'colors.*.remove'       => 'nullable|boolean',
+            'colors.*.remove_image' => 'nullable|boolean',
         ];
     }
 
@@ -250,6 +262,11 @@ class ProductController extends Controller
             'videos.*.max'           => 'Each video must be 50 MB or smaller.',
             'videos.*.uploaded'      => 'A video failed to upload — it may be larger than the server allows.',
             'gallery_images.*.uploaded' => 'A photo failed to upload — it may be larger than the server allows.',
+            'colors.*.image.image'   => 'Each variant photo must be an image (JPG, PNG or WebP).',
+            'colors.*.image.mimes'   => 'Each variant photo must be JPG, PNG or WebP.',
+            'colors.*.image.max'     => 'Each variant photo must be 5 MB or smaller.',
+            'colors.*.hex.regex'     => 'Pick the swatch colour with the colour picker.',
+            'colors.*.name.max'      => 'Variant names must be 50 characters or fewer.',
         ];
     }
 
@@ -257,7 +274,7 @@ class ProductController extends Controller
     private function withoutMediaInputs(array $validated): array
     {
         unset($validated['gallery_images'], $validated['remove_gallery'], $validated['remove_videos']);
-        unset($validated['videos']);
+        unset($validated['videos'], $validated['colors'], $validated['variant_type']);
         return $validated;
     }
 
@@ -295,5 +312,61 @@ class ProductController extends Controller
         }
 
         return $result;
+    }
+
+    /**
+     * Save the product's colour options from the form rows: update / remove the
+     * existing ones (by id), create new ones, keep their order as listed.
+     */
+    private function syncColors(Request $request, Product $product): void
+    {
+        $rows     = (array) $request->input('colors', []);
+        $type     = trim((string) $request->input('variant_type', '')) ?: \App\Models\ProductVariant::COLOR;
+        $existing = $product->variants()->get()->keyBy('id');
+        $seen     = [];
+        $order    = 0;
+
+        foreach ($rows as $key => $row) {
+            $name    = trim((string) ($row['name'] ?? ''));
+            $id      = isset($row['id']) ? (int) $row['id'] : null;
+            $variant = $id ? $existing->get($id) : null;
+            $upload  = $request->file("colors.$key.image");
+
+            if ($variant && ! empty($row['remove'])) {
+                if ($variant->image) Storage::disk('public')->delete($variant->image);
+                $variant->delete();
+                continue;
+            }
+
+            // Skip blank rows and repeated names (case-insensitive).
+            $norm = mb_strtolower($name);
+            if ($name === '' || isset($seen[$norm])) {
+                continue;
+            }
+            $seen[$norm] = true;
+
+            $data = [
+                'variant_name'  => $type,
+                'variant_value' => $name,
+                'hex'           => $row['hex'] ?? null,
+                'is_available'  => ! empty($row['available']),
+                'sort_order'    => $order++,
+            ];
+
+            if ($variant && ! empty($row['remove_image']) && $variant->image) {
+                Storage::disk('public')->delete($variant->image);
+                $data['image'] = null;
+            }
+            if ($upload) {
+                if ($variant && $variant->image) Storage::disk('public')->delete($variant->image);
+                $data['image'] = $upload->store('products/colors', 'public');
+            }
+
+            if ($variant) {
+                $variant->update($data);
+            } else {
+                $product->variants()->create($data);
+            }
+        }
     }
 }

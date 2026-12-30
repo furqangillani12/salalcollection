@@ -5,6 +5,9 @@
     $hasSale   = $strike !== null;
     $cover     = shop_image($product->image);
     $badge     = $hasSale ? 'sale' : ($product->condition_label ?? 'default');
+    $cardVariants = $product->variants;          // eager-loaded by the listing queries
+    $needsChoice  = $cardVariants->isNotEmpty();
+    $cardDots     = $cardVariants->filter(fn ($v) => $v->hex)->take(5);
     $inWishlist = auth('customer')->check()
         && $product->wishlists()->where('customer_id', auth('customer')->id())->exists();
 @endphp
@@ -32,9 +35,17 @@
                     <i class="far fa-heart"></i>
                 </button>
             @endauth
-            <button type="button" onclick="event.preventDefault(); addToCart({{ $product->id }})" title="Quick add">
-                <i class="fas fa-plus"></i>
-            </button>
+            @if ($needsChoice)
+                {{-- Has colours/sizes: send them to the product page to choose. --}}
+                <button type="button" onclick="event.preventDefault(); window.location='{{ route('shop.product', $product->slug ?? $product->id) }}'"
+                        title="Choose {{ strtolower($cardVariants->first()->variant_name ?: 'option') }}">
+                    <i class="fas fa-plus"></i>
+                </button>
+            @else
+                <button type="button" onclick="event.preventDefault(); addToCart({{ $product->id }})" title="Quick add">
+                    <i class="fas fa-plus"></i>
+                </button>
+            @endif
         </div>
     </a>
 
@@ -49,6 +60,19 @@
 
         @if ($product->barcode)
             <div class="text-[10px] text-gray-400 font-mono mt-1">Code: {{ $product->barcode }}</div>
+        @endif
+
+        @if ($cardDots->isNotEmpty())
+            <div class="flex items-center gap-1 mt-2" title="{{ $cardVariants->pluck('variant_value')->join(', ') }}">
+                @foreach ($cardDots as $d)
+                    <span class="w-3.5 h-3.5 rounded-full border border-black/10 {{ $d->is_available ? '' : 'opacity-30' }}" style="background:{{ $d->hex }}"></span>
+                @endforeach
+                @if ($cardVariants->count() > $cardDots->count())
+                    <span class="text-[10px] text-gray-500 ml-0.5">+{{ $cardVariants->count() - $cardDots->count() }}</span>
+                @endif
+            </div>
+        @elseif ($needsChoice)
+            <div class="text-[10px] text-gray-500 mt-1.5">{{ $cardVariants->count() }} {{ strtolower(\Illuminate\Support\Str::plural($cardVariants->first()->variant_name ?: 'option')) }}</div>
         @endif
 
         <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-2">
