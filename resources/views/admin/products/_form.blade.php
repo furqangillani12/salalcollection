@@ -131,54 +131,71 @@
 
             {{-- Extra photos --}}
             <div>
-                <label for="gallery_images" class="block text-sm font-medium text-gray-700">More Photos</label>
+                <div class="flex items-baseline justify-between">
+                    <label class="block text-sm font-medium text-gray-700">More Photos</label>
+                    <span class="text-xs text-gray-400" id="gallery-count"></span>
+                </div>
+                <p class="text-xs text-gray-500 mt-1 mb-3">Click <b>+</b> to add photos — you can add more as many times as you like. Click <b>×</b> to remove one.</p>
 
-                @if (count($existingGallery))
-                    <p class="text-xs text-gray-500 mt-1 mb-2">Tap a photo to mark it for removal.</p>
-                    <div class="grid grid-cols-4 sm:grid-cols-6 gap-3 mb-3">
-                        @foreach ($existingGallery as $g)
-                            <label class="media-tile relative block rounded-lg overflow-hidden border-2 border-gray-200 cursor-pointer bg-white" style="aspect-ratio:4/5;">
-                                <input type="checkbox" name="remove_gallery[]" value="{{ $g }}" class="sr-only peer">
-                                <img src="{{ shop_image($g) }}" class="w-full h-full object-cover peer-checked:opacity-30 transition">
-                                <span class="absolute inset-0 hidden peer-checked:flex items-center justify-center text-red-600 text-xs font-bold bg-red-50/40">
-                                    <i class="fas fa-trash mr-1"></i> Remove
-                                </span>
-                            </label>
-                        @endforeach
-                    </div>
-                @endif
+                <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-3" id="gallery-grid">
+                    @foreach ($existingGallery as $g)
+                        <div class="media-tile existing relative rounded-lg overflow-hidden border border-gray-200 bg-white" style="aspect-ratio:4/5;">
+                            <input type="checkbox" name="remove_gallery[]" value="{{ $g }}" class="hidden remove-box">
+                            <img src="{{ shop_image($g) }}" class="w-full h-full object-cover transition" alt="">
+                            <div class="removed-label absolute inset-0 hidden items-center justify-center bg-white/75 text-red-600 text-xs font-semibold text-center px-1">
+                                Will be removed<br>on save
+                            </div>
+                            <button type="button" class="tile-toggle absolute top-1 right-1 w-7 h-7 rounded-full bg-white shadow text-gray-700 hover:text-red-600 flex items-center justify-center text-sm" title="Remove">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    @endforeach
 
-                <input type="file" name="gallery_images[]" id="gallery_images" multiple accept="image/jpeg,image/png,image/webp"
-                    class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
-                <div id="gallery-preview" class="grid grid-cols-4 sm:grid-cols-6 gap-3 mt-3"></div>
-                <p class="text-xs text-gray-400 mt-1">Select several at once · up to 12 per save · 5 MB each.</p>
+                    <button type="button" id="gallery-add"
+                            class="add-tile rounded-lg border-2 border-dashed border-gray-300 hover:border-blue-500 hover:bg-blue-50 text-gray-400 hover:text-blue-600 flex flex-col items-center justify-center gap-1 transition"
+                            style="aspect-ratio:4/5;">
+                        <i class="fas fa-plus text-xl"></i>
+                        <span class="text-xs font-medium">Add photos</span>
+                    </button>
+                </div>
+                <input type="file" name="gallery_images[]" id="gallery_images" multiple accept="image/jpeg,image/png,image/webp" class="hidden">
+                <p class="text-xs text-gray-400 mt-2">JPG, PNG or WebP · 5 MB each · up to 20 new photos per save.</p>
                 @error('gallery_images') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 @error('gallery_images.*') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
             </div>
 
             {{-- Videos --}}
             <div>
-                <label for="videos" class="block text-sm font-medium text-gray-700">Videos</label>
+                <div class="flex items-baseline justify-between">
+                    <label class="block text-sm font-medium text-gray-700">Videos</label>
+                    <span class="text-xs text-gray-400" id="video-count"></span>
+                </div>
+                <p class="text-xs text-gray-500 mt-1 mb-3">Click <b>+</b> to add videos. Click <b>×</b> to remove one.</p>
 
-                @if (count($existingVideos))
-                    <p class="text-xs text-gray-500 mt-1 mb-2">Tick “Remove” under a video to delete it.</p>
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
-                        @foreach ($existingVideos as $v)
-                            <div class="rounded-lg overflow-hidden border border-gray-200 bg-white">
-                                <video src="{{ shop_image($v) }}#t=0.1" class="w-full bg-black" style="aspect-ratio:4/5; object-fit:cover;" controls preload="metadata" playsinline></video>
-                                <label class="flex items-center gap-2 px-2 py-1.5 text-xs text-red-600 cursor-pointer">
-                                    <input type="checkbox" name="remove_videos[]" value="{{ $v }}" class="h-3.5 w-3.5 text-red-600 border-gray-300 rounded">
-                                    <i class="fas fa-trash"></i> Remove
-                                </label>
+                <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3" id="video-grid">
+                    @foreach ($existingVideos as $v)
+                        <div class="media-tile existing relative rounded-lg overflow-hidden border border-gray-200 bg-black" style="aspect-ratio:4/5;">
+                            <input type="checkbox" name="remove_videos[]" value="{{ $v }}" class="hidden remove-box">
+                            <video src="{{ shop_image($v) }}#t=0.1" class="w-full h-full object-cover" controls preload="metadata" playsinline></video>
+                            <div class="removed-label absolute inset-0 hidden items-center justify-center bg-white/75 text-red-600 text-xs font-semibold text-center px-1">
+                                Will be removed<br>on save
                             </div>
-                        @endforeach
-                    </div>
-                @endif
+                            <button type="button" class="tile-toggle absolute top-1 right-1 z-10 w-7 h-7 rounded-full bg-white shadow text-gray-700 hover:text-red-600 flex items-center justify-center text-sm" title="Remove">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    @endforeach
 
-                <input type="file" name="videos[]" id="videos" multiple accept="video/mp4,video/webm,video/quicktime"
-                    class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
-                <div id="video-preview" class="text-xs text-gray-600 mt-2 space-y-1"></div>
-                <p class="text-xs text-gray-400 mt-1">MP4 recommended (plays on every phone) · up to 4 per save · 50 MB each. Short clips (10–30 s) load fastest.</p>
+                    <button type="button" id="video-add"
+                            class="add-tile rounded-lg border-2 border-dashed border-gray-300 hover:border-blue-500 hover:bg-blue-50 text-gray-400 hover:text-blue-600 flex flex-col items-center justify-center gap-1 transition"
+                            style="aspect-ratio:4/5;">
+                        <i class="fas fa-plus text-xl"></i>
+                        <span class="text-xs font-medium">Add videos</span>
+                    </button>
+                </div>
+                <input type="file" name="videos[]" id="videos" multiple accept="video/mp4,video/webm,video/quicktime" class="hidden">
+                <p class="text-xs text-gray-400 mt-2">MP4 recommended (plays on every phone) · 50 MB each · up to 5 new videos per save. Short clips (10–30 s) load fastest.</p>
+                <p class="text-xs text-red-600 mt-1 hidden" id="media-warning"></p>
                 @error('videos') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 @error('videos.*') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
             </div>
@@ -186,6 +203,7 @@
 
         <script>
         (function () {
+            // Main photo preview
             const mainInput = document.getElementById('image');
             const mainPrev  = document.getElementById('image-preview');
             mainInput?.addEventListener('change', () => {
@@ -195,33 +213,100 @@
                 mainPrev.classList.remove('hidden');
             });
 
-            const galInput = document.getElementById('gallery_images');
-            const galPrev  = document.getElementById('gallery-preview');
-            galInput?.addEventListener('change', () => {
-                galPrev.innerHTML = '';
-                [...galInput.files].forEach(f => {
-                    const img = document.createElement('img');
-                    img.src = URL.createObjectURL(f);
-                    img.className = 'w-full object-cover rounded-lg border-2 border-green-300';
-                    img.style.aspectRatio = '4/5';
-                    img.title = 'New: ' + f.name;
-                    galPrev.appendChild(img);
+            // Existing media: × toggles "remove on save" (click again to undo)
+            document.querySelectorAll('.media-tile.existing .tile-toggle').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const tile = btn.closest('.media-tile');
+                    const box  = tile.querySelector('.remove-box');
+                    box.checked = !box.checked;
+                    tile.querySelector('.removed-label').classList.toggle('hidden', !box.checked);
+                    tile.querySelector('.removed-label').classList.toggle('flex', box.checked);
+                    tile.classList.toggle('border-red-400', box.checked);
+                    btn.innerHTML = box.checked ? '<i class="fas fa-undo"></i>' : '<i class="fas fa-times"></i>';
+                    btn.title = box.checked ? 'Keep' : 'Remove';
+                    refreshCounts();
                 });
             });
 
-            const vidInput = document.getElementById('videos');
-            const vidPrev  = document.getElementById('video-preview');
-            vidInput?.addEventListener('change', () => {
-                vidPrev.innerHTML = '';
-                [...vidInput.files].forEach(f => {
-                    const mb  = (f.size / 1048576).toFixed(1);
-                    const big = f.size > 50 * 1048576;
-                    const row = document.createElement('div');
-                    row.className = big ? 'text-red-600' : 'text-green-700';
-                    row.textContent = (big ? '✕ Too large: ' : '✓ ') + f.name + ' (' + mb + ' MB)';
-                    vidPrev.appendChild(row);
+            const warn = document.getElementById('media-warning');
+            function showWarning(msg) {
+                warn.textContent = msg;
+                warn.classList.toggle('hidden', !msg);
+            }
+
+            // Accumulating picker: every "+" click ADDS files instead of replacing.
+            function picker({ input, grid, addBtn, kind, maxMB, maxCount }) {
+                let files = [];
+
+                function sync() {
+                    const dt = new DataTransfer();
+                    files.forEach(f => dt.items.add(f));
+                    input.files = dt.files;
+                }
+
+                function render() {
+                    grid.querySelectorAll('.media-tile.new').forEach(el => el.remove());
+                    files.forEach((f, i) => {
+                        const tile = document.createElement('div');
+                        tile.className = 'media-tile new relative rounded-lg overflow-hidden border-2 border-green-400 ' + (kind === 'video' ? 'bg-black' : 'bg-white');
+                        tile.style.aspectRatio = '4/5';
+                        const url = URL.createObjectURL(f);
+                        tile.innerHTML = (kind === 'video'
+                                ? `<video src="${url}#t=0.1" class="w-full h-full object-cover" muted playsinline preload="metadata"></video>`
+                                : `<img src="${url}" class="w-full h-full object-cover" alt="">`)
+                            + `<span class="absolute bottom-0 inset-x-0 bg-green-600/90 text-white text-[10px] font-semibold px-1.5 py-0.5 truncate">NEW · ${(f.size / 1048576).toFixed(1)} MB</span>`
+                            + `<button type="button" class="absolute top-1 right-1 z-10 w-7 h-7 rounded-full bg-white shadow text-gray-700 hover:text-red-600 flex items-center justify-center text-sm" title="Remove"><i class="fas fa-times"></i></button>`;
+                        tile.querySelector('button').addEventListener('click', () => {
+                            files.splice(i, 1);
+                            sync(); render();
+                        });
+                        grid.insertBefore(tile, addBtn);
+                    });
+                    refreshCounts();
+                }
+
+                addBtn.addEventListener('click', () => {
+                    // Use a throwaway input so picking again never clears earlier picks.
+                    const tmp = document.createElement('input');
+                    tmp.type = 'file';
+                    tmp.multiple = true;
+                    tmp.accept = input.accept;
+                    tmp.addEventListener('change', () => {
+                        const skipped = [];
+                        [...tmp.files].forEach(f => {
+                            if (f.size > maxMB * 1048576) { skipped.push(`${f.name} is larger than ${maxMB} MB`); return; }
+                            if (files.length >= maxCount) { skipped.push(`max ${maxCount} new ${kind}s per save`); return; }
+                            if (files.some(x => x.name === f.name && x.size === f.size)) return; // same file picked twice
+                            files.push(f);
+                        });
+                        showWarning(skipped.length ? 'Not added: ' + [...new Set(skipped)].join('; ') + '.' : '');
+                        sync(); render();
+                    });
+                    tmp.click();
                 });
+
+                return { count: () => files.length };
+            }
+
+            const gal = picker({
+                input: document.getElementById('gallery_images'), grid: document.getElementById('gallery-grid'),
+                addBtn: document.getElementById('gallery-add'), kind: 'photo', maxMB: 5, maxCount: 20,
             });
+            const vid = picker({
+                input: document.getElementById('videos'), grid: document.getElementById('video-grid'),
+                addBtn: document.getElementById('video-add'), kind: 'video', maxMB: 50, maxCount: 5,
+            });
+
+            function refreshCounts() {
+                const count = (gridId, picker) => {
+                    const grid = document.getElementById(gridId);
+                    const kept = [...grid.querySelectorAll('.media-tile.existing .remove-box')].filter(b => !b.checked).length;
+                    return kept + (picker ? picker.count() : 0);
+                };
+                document.getElementById('gallery-count').textContent = count('gallery-grid', typeof gal !== 'undefined' ? gal : null) + ' photo(s)';
+                document.getElementById('video-count').textContent   = count('video-grid',   typeof vid !== 'undefined' ? vid : null) + ' video(s)';
+            }
+            refreshCounts();
         })();
         </script>
 

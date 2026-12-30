@@ -221,8 +221,8 @@ class ProductController extends Controller
 
     // ── Extra photos + videos ───────────────────────────────────────────────
 
-    private const MAX_GALLERY_IMAGES = 12;
-    private const MAX_VIDEOS         = 4;
+    private const MAX_GALLERY_IMAGES = 20;
+    private const MAX_VIDEOS         = 5;
 
     private function mediaRules(): array
     {
